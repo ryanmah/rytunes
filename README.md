@@ -32,5 +32,7 @@ npm run tauri build         # installers in src-tauri/target/release/bundle
 
 Set `RYTUNES_MUSIC_DIR` to pick the music folder on first run (otherwise the system Music folder).
 
-Pushing to `main` builds Windows, Linux and macOS installers in GitHub Actions and publishes
-them as a release tagged `build-N`.
+This lives on the `rytunes-tauri` branch of ryanmah/strawberry, apart from the C++ app on
+`youtube-music`. Pushing to `rytunes-tauri` builds Windows, Linux and macOS installers in
+GitHub Actions and publishes them as pre-releases tagged `rust-build-N`, so they never
+replace the C++ app's `build-N` releases or reach its updater.

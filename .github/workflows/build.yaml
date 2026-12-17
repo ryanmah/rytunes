@@ -1,10 +1,12 @@
 # Builds ryTunes for Windows (NSIS installer), Linux (.deb + AppImage) and
-# macOS (.dmg) and publishes them as a GitHub release tagged build-N.
+# macOS (.dmg) and publishes them as a GitHub pre-release tagged rust-build-N.
+# Pre-release + its own tag prefix keep these out of the C++ app's updater,
+# which reads the repo's "latest" release (tags build-N).
 name: build
 
 on:
   push:
-    branches: [main]
+    branches: [rytunes-tauri]
   workflow_dispatch:
 
 permissions:
@@ -50,8 +52,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: build-${{ github.run_number }}
-          releaseName: ryTunes build ${{ github.run_number }}
+          tagName: rust-build-${{ github.run_number }}
+          releaseName: ryTunes (Rust) build ${{ github.run_number }}
           releaseBody: ${{ github.event.head_commit.message }}
           releaseDraft: false
-          prerelease: false
+          prerelease: true
