@@ -1,0 +1,42 @@
+[package]
+name = "rytunes"
+version = "0.1.0"
+description = "ryTunes music player"
+authors = ["Ryan Mah"]
+license = "GPL-3.0-or-later"
+repository = "https://github.com/ryanmah/rytunes"
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "rytunes_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+log = "0.4"
+env_logger = "0.11"
+lofty = "0.22"
+rusqlite = { version = "0.37", features = ["bundled"] }
+walkdir = "2"
+rodio = { version = "0.21", default-features = false, features = ["playback", "symphonia-all"] }
+dirs = "6"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+parking_lot = "0.12"
+crossbeam-channel = "0.5"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+strip = true

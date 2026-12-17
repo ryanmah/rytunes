@@ -1,0 +1,96 @@
+<script lang="ts">
+  import { Shuffle, SkipBack, SkipForward, Play, Pause, Repeat, Repeat1, ListMusic, Volume2, Volume1, VolumeX, Heart } from 'lucide-svelte';
+  import { api, fmtTime, quality, type Repeat as RepeatMode } from '../lib/api';
+  import { app } from '../lib/app.svelte';
+  import Cover from './Cover.svelte';
+  import Slider from './Slider.svelte';
+
+  const t = $derived(app.current);
+  const p = $derived(app.player);
+  let seekPreview = $state<number | null>(null);
+  let lastVolume = 0.8;
+  const nextRepeat: Record<RepeatMode, RepeatMode> = { off: 'all', all: 'one', one: 'off' };
+
+  function toggleMute() {
+    if (p.volume > 0) { lastVolume = p.volume; api.setVolume(0); }
+    else api.setVolume(lastVolume || 0.8);
+  }
+</script>
+
+<footer>
+  <div class="left">
+    {#if t}
+      <button class="thumb" onclick={() => app.navigate({ page: 'album', id: t.albumId })} title="Go to album">
+        <Cover albumId={t.albumId} radius={3} />
+      </button>
+      <div class="text">
+        <button class="title" onclick={() => app.navigate({ page: 'album', id: t.albumId })}>{t.title}</button>
+        <div class="artist">{t.artist}</div>
+        <span class="badge">{quality(t)}</span>
+      </div>
+      <Heart size={16} color="var(--accent)" fill="var(--accent)" class="heart" />
+    {/if}
+  </div>
+
+  <div class="center">
+    <div class="transport">
+      <button class="icon-btn" class:on={p.shuffle} title="Shuffle" onclick={() => api.setShuffle(!p.shuffle)}><Shuffle size={18} /></button>
+      <button class="icon-btn" title="Previous" disabled={!t} onclick={() => api.previous()}><SkipBack size={18} fill="currentColor" /></button>
+      <button class="playbtn" title={p.playing ? 'Pause' : 'Play'} disabled={!t} onclick={() => api.togglePause()}>
+        {#if p.playing}<Pause size={18} fill="#000" />{:else}<Play size={18} fill="#000" style="margin-left:2px" />{/if}
+      </button>
+      <button class="icon-btn" title="Next" disabled={!t} onclick={() => api.next()}><SkipForward size={18} fill="currentColor" /></button>
+      <button class="icon-btn" class:on={p.repeat !== 'off'} title="Repeat: {p.repeat}" onclick={() => api.setRepeat(nextRepeat[p.repeat])}>
+        {#if p.repeat === 'one'}<Repeat1 size={18} />{:else}<Repeat size={18} />{/if}
+      </button>
+    </div>
+    <div class="seek">
+      <span class="time tabular">{fmtTime(seekPreview ?? p.positionMs)}</span>
+      <Slider value={p.positionMs} max={t ? p.durationMs : 0} label="Seek"
+              ondrag={(v) => (seekPreview = v)} onchange={(v) => api.seek(v)} />
+      <span class="time tabular">{fmtTime(t ? p.durationMs : 0)}</span>
+    </div>
+    {#if p.error}<div class="error" title={p.error}>{p.error}</div>{/if}
+  </div>
+
+  <div class="right">
+    <button class="icon-btn" class:on={app.queueOpen} title="Play queue" onclick={() => (app.queueOpen = !app.queueOpen)}><ListMusic size={18} /></button>
+    <button class="icon-btn" title={p.volume > 0 ? 'Mute' : 'Unmute'} onclick={toggleMute}>
+      {#if p.volume === 0}<VolumeX size={18} />{:else if p.volume < 0.5}<Volume1 size={18} />{:else}<Volume2 size={18} />{/if}
+    </button>
+    <div class="volume"><Slider value={p.volume} max={1} live handle={10} label="Volume" onchange={(v) => api.setVolume(v)} /></div>
+  </div>
+</footer>
+
+<style>
+  footer {
+    height: 88px; background: var(--bg-panel); border-top: 1px solid var(--border-subtle); flex-shrink: 0;
+    display: grid; grid-template-columns: 1fr 1.4fr 1fr; align-items: center; padding: 0 20px; gap: 20px;
+  }
+  .left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .thumb { width: 56px; flex-shrink: 0; }
+  .text { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+  .title { font-size: 14px; font-weight: 600; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+  .title:hover { text-decoration: underline; }
+  .artist { font-size: 13px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .badge { margin-top: 3px; }
+  .left :global(.heart) { flex-shrink: 0; margin-left: 4px; }
+
+  .center { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; position: relative; }
+  .transport { display: flex; align-items: center; gap: 18px; }
+  .transport .icon-btn:disabled { opacity: 0.35; }
+  .playbtn {
+    width: 44px; height: 44px; border-radius: 50%; background: #fff; color: #000;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .playbtn:hover:not(:disabled) { transform: scale(1.04); }
+  .seek { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 620px; }
+  .time { font-size: 11px; color: var(--text-secondary); width: 40px; text-align: center; }
+  .error {
+    position: absolute; bottom: -14px; font-size: 11px; color: var(--accent-badge-text); max-width: 100%;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .right { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+  .volume { width: 96px; display: flex; margin-left: 4px; }
+</style>

@@ -1,0 +1,340 @@
+//! Playback engine. A dedicated thread owns the audio output (rodio + symphonia
+//! decoders) and the play queue; the rest of the app talks to it through a
+//! command channel and reads a shared snapshot of its state.
+
+use std::fs::File;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crossbeam_channel::{unbounded, Receiver, RecvTimeoutError, Sender};
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+
+use crate::library::Track;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Repeat {
+    #[default]
+    Off,
+    All,
+    One,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerState {
+    pub queue: Vec<Track>,
+    pub index: Option<usize>,
+    pub playing: bool,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+    pub volume: f32,
+    pub shuffle: bool,
+    pub repeat: Repeat,
+    pub error: Option<String>,
+}
+
+impl Default for PlayerState {
+    fn default() -> Self {
+        Self {
+            queue: vec![],
+            index: None,
+            playing: false,
+            position_ms: 0,
+            duration_ms: 0,
+            volume: 0.8,
+            shuffle: false,
+            repeat: Repeat::Off,
+            error: None,
+        }
+    }
+}
+
+impl PlayerState {
+    pub fn current(&self) -> Option<&Track> {
+        self.index.and_then(|i| self.queue.get(i))
+    }
+}
+
+#[derive(Debug)]
+pub enum Command {
+    /// Replace the queue and start playing `queue[start]`.
+    Load { queue: Vec<Track>, start: usize },
+    TogglePause,
+    Next,
+    Previous,
+    Seek(Duration),
+    Volume(f32),
+    Shuffle(bool),
+    Repeat(Repeat),
+    PlayIndex(usize),
+}
+
+pub type Listener = Box<dyn Fn(&PlayerState) + Send + 'static>;
+
+#[derive(Clone)]
+pub struct Player {
+    tx: Sender<Command>,
+    state: Arc<Mutex<PlayerState>>,
+}
+
+impl Player {
+    /// Starts the engine thread. `listener` is called (on that thread) whenever
+    /// the state changes and about four times a second while playing.
+    pub fn spawn(listener: Listener) -> Self {
+        let (tx, rx) = unbounded();
+        let state = Arc::new(Mutex::new(PlayerState::default()));
+        let st = state.clone();
+        thread::Builder::new()
+            .name("rytunes-player".into())
+            .spawn(move || Engine::new(rx, st, listener).run())
+            .expect("spawn player thread");
+        Self { tx, state }
+    }
+
+    pub fn send(&self, cmd: Command) {
+        let _ = self.tx.send(cmd);
+    }
+
+    pub fn state(&self) -> PlayerState {
+        self.state.lock().clone()
+    }
+}
+
+/// Tiny xorshift so shuffling needs no extra crate.
+struct Rng(u64);
+impl Rng {
+    fn new() -> Self {
+        let seed = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
+        Self(seed | 1)
+    }
+    fn next(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+}
+
+struct Engine {
+    rx: Receiver<Command>,
+    shared: Arc<Mutex<PlayerState>>,
+    listener: Listener,
+    state: PlayerState,
+    /// Queue in the order it was given, restored when shuffle is turned off.
+    original: Vec<Track>,
+    stream: Option<rodio::OutputStream>,
+    sink: Option<rodio::Sink>,
+    rng: Rng,
+}
+
+impl Engine {
+    fn new(rx: Receiver<Command>, shared: Arc<Mutex<PlayerState>>, listener: Listener) -> Self {
+        Self {
+            rx,
+            shared,
+            listener,
+            state: PlayerState::default(),
+            original: vec![],
+            stream: None,
+            sink: None,
+            rng: Rng::new(),
+        }
+    }
+
+    /// Opens the default output lazily, so the app starts even without a device.
+    fn ensure_output(&mut self) -> Result<(), String> {
+        if self.stream.is_none() {
+            let mut stream = rodio::OutputStreamBuilder::open_default_stream()
+                .map_err(|e| format!("No audio output device: {e}"))?;
+            stream.log_on_drop(false);
+            self.stream = Some(stream);
+        }
+        Ok(())
+    }
+
+    fn publish(&self) {
+        *self.shared.lock() = self.state.clone();
+        (self.listener)(&self.state);
+    }
+
+    fn run(mut self) {
+        loop {
+            match self.rx.recv_timeout(Duration::from_millis(250)) {
+                Ok(cmd) => {
+                    self.handle(cmd);
+                    // Drain anything else that queued up before publishing once.
+                    while let Ok(cmd) = self.rx.try_recv() {
+                        self.handle(cmd);
+                    }
+                    self.tick();
+                    self.publish();
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    if self.tick() || self.state.playing {
+                        self.publish();
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    }
+
+    /// Updates the position and moves on when a track ends. Returns true when
+    /// something other than the position changed.
+    fn tick(&mut self) -> bool {
+        let Some(sink) = &self.sink else { return false };
+        self.state.position_ms = sink.get_pos().as_millis() as u64;
+        if self.state.playing && sink.empty() {
+            self.advance(true);
+            return true;
+        }
+        false
+    }
+
+    fn handle(&mut self, cmd: Command) {
+        match cmd {
+            Command::Load { queue, start } => {
+                self.original = queue.clone();
+                self.state.queue = queue;
+                let mut start = start.min(self.state.queue.len().saturating_sub(1));
+                if self.state.shuffle && !self.state.queue.is_empty() {
+                    start = self.shuffle_around(start);
+                }
+                self.play_at(start);
+            }
+            Command::PlayIndex(i) => self.play_at(i),
+            Command::TogglePause => match &self.sink {
+                Some(sink) if self.state.index.is_some() => {
+                    if sink.is_paused() {
+                        sink.play();
+                        self.state.playing = true;
+                    } else {
+                        sink.pause();
+                        self.state.playing = false;
+                    }
+                }
+                _ => {
+                    // Nothing loaded yet: resume the current queue entry, if any.
+                    if let Some(i) = self.state.index {
+                        self.play_at(i);
+                    }
+                }
+            },
+            Command::Next => self.advance(false),
+            Command::Previous => {
+                if self.state.position_ms > 3000 || self.state.index == Some(0) {
+                    self.seek(Duration::ZERO);
+                } else if let Some(i) = self.state.index {
+                    self.play_at(i - 1);
+                }
+            }
+            Command::Seek(d) => self.seek(d),
+            Command::Volume(v) => {
+                self.state.volume = v.clamp(0.0, 1.0);
+                if let Some(sink) = &self.sink {
+                    sink.set_volume(self.state.volume * self.state.volume);
+                }
+            }
+            Command::Shuffle(on) => {
+                if on == self.state.shuffle {
+                    return;
+                }
+                self.state.shuffle = on;
+                let cur = self.state.index;
+                if on {
+                    if let Some(i) = cur {
+                        self.state.index = Some(self.shuffle_around(i));
+                    } else {
+                        self.shuffle_around(0);
+                    }
+                } else {
+                    let current_path = self.state.current().map(|t| t.path.clone());
+                    self.state.queue = self.original.clone();
+                    self.state.index = current_path
+                        .and_then(|p| self.state.queue.iter().position(|t| t.path == p))
+                        .or(cur);
+                }
+            }
+            Command::Repeat(r) => self.state.repeat = r,
+        }
+    }
+
+    /// Puts `queue[keep]` first and shuffles the rest. Returns the new index (0).
+    fn shuffle_around(&mut self, keep: usize) -> usize {
+        let q = &mut self.state.queue;
+        if q.is_empty() {
+            return 0;
+        }
+        q.swap(0, keep);
+        for i in (2..q.len()).rev() {
+            let j = 1 + self.rng.next(i);
+            q.swap(i, j);
+        }
+        0
+    }
+
+    fn advance(&mut self, natural_end: bool) {
+        let Some(i) = self.state.index else { return };
+        let len = self.state.queue.len();
+        if natural_end && self.state.repeat == Repeat::One {
+            self.play_at(i);
+        } else if i + 1 < len {
+            self.play_at(i + 1);
+        } else if self.state.repeat == Repeat::All && len > 0 {
+            self.play_at(0);
+        } else {
+            // End of queue: stop and rewind to the first track.
+            self.stop();
+            self.state.index = if len > 0 { Some(0) } else { None };
+        }
+    }
+
+    fn stop(&mut self) {
+        if let Some(sink) = self.sink.take() {
+            sink.stop();
+        }
+        self.state.playing = false;
+        self.state.position_ms = 0;
+    }
+
+    fn seek(&mut self, d: Duration) {
+        if let Some(sink) = &self.sink {
+            if let Err(e) = sink.try_seek(d) {
+                log::warn!("seek failed: {e}");
+            }
+            self.state.position_ms = sink.get_pos().as_millis() as u64;
+        }
+    }
+
+    fn play_at(&mut self, i: usize) {
+        let Some(track) = self.state.queue.get(i).cloned() else { return };
+        self.stop();
+        self.state.index = Some(i);
+        self.state.duration_ms = track.duration_ms;
+        self.state.error = None;
+        if let Err(e) = self.ensure_output() {
+            self.state.error = Some(e);
+            return;
+        }
+        let result = File::open(&track.path)
+            .map_err(|e| format!("Can't open {}: {e}", track.path))
+            .and_then(|f| rodio::Decoder::try_from(f).map_err(|e| format!("Can't decode {}: {e}", track.title)));
+        match result {
+            Ok(source) => {
+                let sink = rodio::Sink::connect_new(self.stream.as_ref().unwrap().mixer());
+                sink.set_volume(self.state.volume * self.state.volume);
+                sink.append(source);
+                sink.play();
+                self.sink = Some(sink);
+                self.state.playing = true;
+            }
+            Err(e) => {
+                log::warn!("{e}");
+                self.state.error = Some(e);
+            }
+        }
+    }
+}
