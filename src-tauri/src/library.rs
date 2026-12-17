@@ -42,6 +42,9 @@ pub struct Track {
     pub bitrate: Option<u32>,
     pub added_at: i64,
     pub album_id: String,
+    pub play_count: u32,
+    pub last_played: Option<i64>,
+    pub favourite: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -192,11 +195,39 @@ pub fn read_track(path: &Path) -> Result<Track> {
         sample_rate: props.sample_rate(),
         bitrate: props.audio_bitrate(),
         added_at: now_secs(),
+        play_count: 0,
+        last_played: None,
+        favourite: false,
     })
 }
 
+/// Schema upgrades, tracked with `PRAGMA user_version`.
+fn migrate(conn: &Connection) -> Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version < 1 {
+        conn.execute_batch(
+            "ALTER TABLE tracks ADD COLUMN play_count INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE tracks ADD COLUMN last_played INTEGER;
+             ALTER TABLE tracks ADD COLUMN favourite INTEGER NOT NULL DEFAULT 0;
+             CREATE TABLE IF NOT EXISTS playlists (
+                 id INTEGER PRIMARY KEY,
+                 name TEXT NOT NULL,
+                 created_at INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS playlist_items (
+                 playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+                 position INTEGER NOT NULL,
+                 track_id INTEGER NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS playlist_items_pl ON playlist_items(playlist_id, position);
+             PRAGMA user_version = 1;",
+        )?;
+    }
+    Ok(())
+}
+
 const TRACK_COLUMNS: &str = "id, path, title, artist, album, album_artist, year, track_no, disc_no, \
-     duration_ms, format, sample_rate, bitrate, added_at, album_id";
+     duration_ms, format, sample_rate, bitrate, added_at, album_id, play_count, last_played, favourite";
 
 fn row_to_track(r: &rusqlite::Row) -> rusqlite::Result<Track> {
     Ok(Track {
@@ -215,6 +246,9 @@ fn row_to_track(r: &rusqlite::Row) -> rusqlite::Result<Track> {
         bitrate: r.get(12)?,
         added_at: r.get(13)?,
         album_id: r.get(14)?,
+        play_count: r.get(15)?,
+        last_played: r.get(16)?,
+        favourite: r.get::<_, i64>(17)? != 0,
     })
 }
 
@@ -235,6 +269,7 @@ impl Library {
     fn init(conn: Connection) -> Result<Self> {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
+             PRAGMA foreign_keys = ON;
              CREATE TABLE IF NOT EXISTS tracks (
                  id INTEGER PRIMARY KEY,
                  path TEXT NOT NULL UNIQUE,
@@ -256,6 +291,7 @@ impl Library {
              CREATE INDEX IF NOT EXISTS tracks_album ON tracks(album_id);
              CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )?;
+        migrate(&conn)?;
         Ok(Self { conn })
     }
 
@@ -332,7 +368,9 @@ impl Library {
                 // Unchanged.
             } else {
                 match read_track(path) {
-                    Ok(t) => {
+                    Ok(mut t) => {
+                        // "Added" = when the file arrived, so first scans keep a useful order.
+                        t.added_at = if mtime > 0 { mtime.min(now_secs()) } else { t.added_at };
                         Library::upsert_on(&tx, &t, mtime)?;
                         report.added_or_updated += 1;
                     }
@@ -419,6 +457,288 @@ impl Library {
     }
 }
 
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistSummary {
+    pub name: String,
+    pub album_count: u32,
+    pub track_count: u32,
+    pub duration_ms: u64,
+    /// Album whose cover stands in for the artist picture.
+    pub cover_album_id: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Playlist {
+    pub id: i64,
+    pub name: String,
+    pub track_count: u32,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum SmartKind {
+    Newest,
+    MostPlayed,
+    NeverPlayed,
+    Favourites,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricLine {
+    pub time_ms: Option<u64>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Lyrics {
+    pub synced: bool,
+    pub lines: Vec<LyricLine>,
+    /// "lrc file" or "file tags".
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackDetails {
+    pub bit_depth: Option<u8>,
+    pub channels: Option<u8>,
+    pub file_size: u64,
+}
+
+/// Parses LRC text. Lines with one or more `[mm:ss.xx]` stamps become timed
+/// lines (sorted); metadata tags like `[ar:...]` are skipped. Text with no
+/// stamps at all comes back as plain unsynced lines.
+pub fn parse_lrc(text: &str) -> (bool, Vec<LyricLine>) {
+    let mut timed: Vec<LyricLine> = vec![];
+    let mut plain: Vec<LyricLine> = vec![];
+    for raw in text.lines() {
+        let mut rest = raw.trim();
+        let mut stamps = vec![];
+        while rest.starts_with('[') {
+            let Some(end) = rest.find(']') else { break };
+            let tag = &rest[1..end];
+            if let Some(ms) = parse_stamp(tag) {
+                stamps.push(ms);
+            } else if stamps.is_empty() && tag.contains(':') {
+                // [ar:Artist] style metadata.
+                rest = "";
+                break;
+            } else {
+                break;
+            }
+            rest = rest[end + 1..].trim_start();
+        }
+        if stamps.is_empty() {
+            if !raw.trim().is_empty() && !(raw.trim().starts_with('[') && raw.trim().ends_with(']')) {
+                plain.push(LyricLine { time_ms: None, text: raw.trim().to_string() });
+            }
+        } else {
+            for ms in stamps {
+                timed.push(LyricLine { time_ms: Some(ms), text: rest.to_string() });
+            }
+        }
+    }
+    if timed.is_empty() {
+        (false, plain)
+    } else {
+        timed.sort_by_key(|l| l.time_ms);
+        (true, timed)
+    }
+}
+
+fn parse_stamp(tag: &str) -> Option<u64> {
+    let (m, s) = tag.split_once(':')?;
+    let m: u64 = m.trim().parse().ok()?;
+    let s: f64 = s.trim().parse().ok()?;
+    if !(0.0..60.0).contains(&s) {
+        return None;
+    }
+    Some(m * 60_000 + (s * 1000.0).round() as u64)
+}
+
+/// Lyrics for an audio file: a sidecar `.lrc` first, then the lyrics tag.
+pub fn read_lyrics(path: &Path) -> Option<Lyrics> {
+    let lrc = path.with_extension("lrc");
+    if let Ok(text) = std::fs::read_to_string(&lrc) {
+        let (synced, lines) = parse_lrc(&text);
+        if !lines.is_empty() {
+            return Some(Lyrics { synced, lines, source: "lrc file".into() });
+        }
+    }
+    let tagged = lofty::read_from_path(path).ok()?;
+    for tag in tagged.tags() {
+        if let Some(text) = tag.get_string(&ItemKey::Lyrics) {
+            let (synced, lines) = parse_lrc(text);
+            if !lines.is_empty() {
+                return Some(Lyrics { synced, lines, source: "file tags".into() });
+            }
+        }
+    }
+    None
+}
+
+pub fn track_details(path: &Path) -> TrackDetails {
+    let file_size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    match lofty::read_from_path(path) {
+        Ok(t) => {
+            let p = t.properties();
+            TrackDetails { bit_depth: p.bit_depth(), channels: p.channels(), file_size }
+        }
+        Err(_) => TrackDetails { bit_depth: None, channels: None, file_size },
+    }
+}
+
+const TRACK_ORDER: &str = "LOWER(album_artist), album_id, COALESCE(disc_no, 1), COALESCE(track_no, 0), path";
+
+impl Library {
+    fn query_tracks(&self, where_order: &str, args: impl rusqlite::Params) -> Result<Vec<Track>> {
+        let sql = format!("SELECT {TRACK_COLUMNS} FROM tracks {where_order}");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(args, row_to_track)?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn all_tracks(&self) -> Result<Vec<Track>> {
+        self.query_tracks(&format!("ORDER BY {TRACK_ORDER}"), [])
+    }
+
+    pub fn artists(&self) -> Result<Vec<ArtistSummary>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT album_artist, COUNT(DISTINCT album_id), COUNT(*), SUM(duration_ms),
+                    (SELECT t2.album_id FROM tracks t2 WHERE t2.album_artist = t.album_artist
+                       ORDER BY COALESCE(t2.year, 9999), t2.album LIMIT 1)
+             FROM tracks t GROUP BY album_artist ORDER BY LOWER(album_artist)",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(ArtistSummary {
+                name: r.get(0)?,
+                album_count: r.get(1)?,
+                track_count: r.get(2)?,
+                duration_ms: r.get::<_, i64>(3)? as u64,
+                cover_album_id: r.get(4)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn artist_albums(&self, name: &str) -> Result<Vec<Album>> {
+        let ids: HashSet<String> = {
+            let mut stmt = self.conn.prepare("SELECT DISTINCT album_id FROM tracks WHERE album_artist = ?1")?;
+            let rows = stmt.query_map([name], |r| r.get::<_, String>(0))?;
+            rows.filter_map(|r| r.ok()).collect()
+        };
+        let mut albums: Vec<Album> = self.albums()?.into_iter().filter(|a| ids.contains(&a.id)).collect();
+        albums.sort_by(|a, b| a.year.unwrap_or(9999).cmp(&b.year.unwrap_or(9999)).then(a.title.cmp(&b.title)));
+        Ok(albums)
+    }
+
+    /// The artist's most played tracks, falling back to album order.
+    pub fn artist_top_tracks(&self, name: &str, limit: u32) -> Result<Vec<Track>> {
+        self.query_tracks(
+            "WHERE album_artist = ?1 ORDER BY play_count DESC, favourite DESC, COALESCE(year, 9999),
+                   album_id, COALESCE(disc_no, 1), COALESCE(track_no, 0) LIMIT ?2",
+            params![name, limit],
+        )
+    }
+
+    pub fn smart(&self, kind: SmartKind) -> Result<Vec<Track>> {
+        let clause = match kind {
+            SmartKind::Newest => "ORDER BY added_at DESC, album_id, COALESCE(disc_no, 1), COALESCE(track_no, 0) LIMIT 100",
+            SmartKind::MostPlayed => "WHERE play_count > 0 ORDER BY play_count DESC, last_played DESC LIMIT 100",
+            SmartKind::NeverPlayed => "WHERE play_count = 0 ORDER BY LOWER(album_artist), album_id, COALESCE(disc_no, 1), COALESCE(track_no, 0)",
+            SmartKind::Favourites => "WHERE favourite = 1 ORDER BY LOWER(album_artist), album_id, COALESCE(disc_no, 1), COALESCE(track_no, 0)",
+        };
+        self.query_tracks(clause, [])
+    }
+
+    pub fn set_favourite(&self, id: i64, on: bool) -> Result<()> {
+        self.conn.execute("UPDATE tracks SET favourite = ?2 WHERE id = ?1", params![id, on as i64])?;
+        Ok(())
+    }
+
+    pub fn record_play(&self, id: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tracks SET play_count = play_count + 1, last_played = ?2 WHERE id = ?1",
+            params![id, now_secs()],
+        )?;
+        Ok(())
+    }
+
+    // ---- Playlists -------------------------------------------------------
+
+    pub fn playlists(&self) -> Result<Vec<Playlist>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.name, COUNT(t.id), COALESCE(SUM(t.duration_ms), 0)
+             FROM playlists p
+             LEFT JOIN playlist_items i ON i.playlist_id = p.id
+             LEFT JOIN tracks t ON t.id = i.track_id
+             GROUP BY p.id ORDER BY p.created_at, p.id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Playlist { id: r.get(0)?, name: r.get(1)?, track_count: r.get(2)?, duration_ms: r.get::<_, i64>(3)? as u64 })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn create_playlist(&self, name: &str, track_ids: &[i64]) -> Result<i64> {
+        self.conn.execute("INSERT INTO playlists (name, created_at) VALUES (?1, ?2)", params![name, now_secs()])?;
+        let id = self.conn.last_insert_rowid();
+        self.write_playlist(id, track_ids)?;
+        Ok(id)
+    }
+
+    pub fn rename_playlist(&self, id: i64, name: &str) -> Result<()> {
+        self.conn.execute("UPDATE playlists SET name = ?2 WHERE id = ?1", params![id, name])?;
+        Ok(())
+    }
+
+    pub fn delete_playlist(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM playlist_items WHERE playlist_id = ?1", [id])?;
+        self.conn.execute("DELETE FROM playlists WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Track ids in order; ids whose files left the library are kept (they
+    /// come back if the file does) but `playlist_tracks` skips them.
+    fn playlist_ids(&self, id: i64) -> Result<Vec<i64>> {
+        let mut stmt = self.conn.prepare("SELECT track_id FROM playlist_items WHERE playlist_id = ?1 ORDER BY position")?;
+        let rows = stmt.query_map([id], |r| r.get(0))?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    fn write_playlist(&self, id: i64, ids: &[i64]) -> Result<()> {
+        self.conn.execute("DELETE FROM playlist_items WHERE playlist_id = ?1", [id])?;
+        let mut stmt = self.conn.prepare("INSERT INTO playlist_items (playlist_id, position, track_id) VALUES (?1, ?2, ?3)")?;
+        for (pos, t) in ids.iter().enumerate() {
+            stmt.execute(params![id, pos as i64, t])?;
+        }
+        Ok(())
+    }
+
+    pub fn playlist_tracks(&self, id: i64) -> Result<Vec<Track>> {
+        let ids = self.playlist_ids(id)?;
+        Ok(ids.into_iter().filter_map(|t| self.track(t).ok().flatten()).collect())
+    }
+
+    pub fn add_to_playlist(&self, id: i64, track_ids: &[i64]) -> Result<()> {
+        let mut ids = self.playlist_ids(id)?;
+        ids.extend_from_slice(track_ids);
+        self.write_playlist(id, &ids)
+    }
+
+    /// Replaces the playlist's contents (used for removing and reordering;
+    /// the UI sends the full new order of visible tracks).
+    pub fn set_playlist_tracks(&self, id: i64, track_ids: &[i64]) -> Result<()> {
+        self.write_playlist(id, track_ids)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,8 +779,42 @@ mod tests {
             let nos: Vec<_> = tracks.iter().filter_map(|t| t.track_no).collect();
             assert!(nos.windows(2).all(|w| w[0] <= w[1]), "tracks sorted: {nos:?}");
         }
+        // Favourites, plays and playlists.
+        let first_track = lib.all_tracks().unwrap()[0].clone();
+        lib.set_favourite(first_track.id, true).unwrap();
+        lib.record_play(first_track.id).unwrap();
+        lib.record_play(first_track.id).unwrap();
+        assert_eq!(lib.smart(SmartKind::Favourites).unwrap().len(), 1);
+        let top = &lib.smart(SmartKind::MostPlayed).unwrap()[0];
+        assert_eq!((top.id, top.play_count), (first_track.id, 2));
+        assert_eq!(lib.smart(SmartKind::NeverPlayed).unwrap().len() as u32, stats.tracks - 1);
+        let artists = lib.artists().unwrap();
+        assert_eq!(artists.iter().map(|a| a.album_count).sum::<u32>(), stats.albums);
+        let pl = lib.create_playlist("Road trip", &[first_track.id]).unwrap();
+        let second_id = lib.all_tracks().unwrap()[1].id;
+        lib.add_to_playlist(pl, &[second_id, first_track.id]).unwrap();
+        let ids: Vec<i64> = lib.playlist_tracks(pl).unwrap().iter().map(|t| t.id).collect();
+        assert_eq!(ids, vec![first_track.id, second_id, first_track.id]);
+        lib.set_playlist_tracks(pl, &[second_id]).unwrap();
+        assert_eq!(lib.playlists().unwrap()[0].track_count, 1);
+        lib.delete_playlist(pl).unwrap();
+        assert!(lib.playlists().unwrap().is_empty());
+
         let second = lib.scan(root, |_, _| {}).unwrap();
+        // Plays and favourites survive a rescan.
+        assert!(lib.track(first_track.id).unwrap().unwrap().favourite);
         assert_eq!(second.added_or_updated, 0, "unchanged files are skipped");
         assert_eq!(second.removed, 0);
+    }
+
+    #[test]
+    fn lrc_parsing() {
+        let (synced, lines) = parse_lrc("[ar:Someone]\n[00:12.50]First\n[00:05.00][01:00.00]Chorus\n\n[00:20]Last");
+        assert!(synced);
+        let t: Vec<_> = lines.iter().map(|l| (l.time_ms.unwrap(), l.text.as_str())).collect();
+        assert_eq!(t, vec![(5000, "Chorus"), (12500, "First"), (20000, "Last"), (60000, "Chorus")]);
+        let (synced, lines) = parse_lrc("Just words\nMore words");
+        assert!(!synced);
+        assert_eq!(lines.len(), 2);
     }
 }

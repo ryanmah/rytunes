@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Shuffle, SkipBack, SkipForward, Play, Pause, Repeat, Repeat1, ListMusic, Volume2, Volume1, VolumeX, Heart } from 'lucide-svelte';
+  import { Shuffle, SkipBack, SkipForward, Play, Pause, Repeat, Repeat1, ListMusic, Volume2, Volume1, VolumeX, Heart, MicVocal } from 'lucide-svelte';
   import { api, fmtTime, quality, type Repeat as RepeatMode } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import Cover from './Cover.svelte';
@@ -20,15 +20,18 @@
 <footer>
   <div class="left">
     {#if t}
-      <button class="thumb" onclick={() => app.navigate({ page: 'album', id: t.albumId })} title="Go to album">
+      <button class="thumb" onclick={() => app.navigate({ page: 'nowPlaying' })} title="Now playing">
         <Cover albumId={t.albumId} radius={3} />
       </button>
       <div class="text">
-        <button class="title" onclick={() => app.navigate({ page: 'album', id: t.albumId })}>{t.title}</button>
-        <div class="artist">{t.artist}</div>
+        <button class="title" onclick={() => app.navigate({ page: 'nowPlaying' })} title="Now playing">{t.title}</button>
+        <button class="artist" onclick={() => app.navigate({ page: 'artist', name: t.albumArtist })}>{t.artist}</button>
         <span class="badge">{quality(t)}</span>
       </div>
-      <Heart size={16} color="var(--accent)" fill="var(--accent)" class="heart" />
+      {@const fav = app.isFav(t)}
+      <button class="heart" title={fav ? 'Remove from favourites' : 'Add to favourites'} onclick={() => app.setFav([t], !fav)}>
+        <Heart size={16} color="var(--accent)" fill={fav ? 'var(--accent)' : 'none'} />
+      </button>
     {/if}
   </div>
 
@@ -54,6 +57,8 @@
   </div>
 
   <div class="right">
+    <button class="icon-btn" class:on={app.route.page === 'nowPlaying' && (app.route.tab ?? 'lyrics') === 'lyrics'} title="Lyrics"
+            onclick={() => app.navigate({ page: 'nowPlaying', tab: 'lyrics' })}><MicVocal size={18} /></button>
     <button class="icon-btn" class:on={app.queueOpen} title="Play queue" onclick={() => (app.queueOpen = !app.queueOpen)}><ListMusic size={18} /></button>
     <button class="icon-btn" title={p.volume > 0 ? 'Mute' : 'Unmute'} onclick={toggleMute}>
       {#if p.volume === 0}<VolumeX size={18} />{:else if p.volume < 0.5}<Volume1 size={18} />{:else}<Volume2 size={18} />{/if}
@@ -72,9 +77,10 @@
   .text { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
   .title { font-size: 14px; font-weight: 600; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
   .title:hover { text-decoration: underline; }
-  .artist { font-size: 13px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .artist { text-align: left; font-size: 13px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .badge { margin-top: 3px; }
-  .left :global(.heart) { flex-shrink: 0; margin-left: 4px; }
+  .heart { flex-shrink: 0; margin-left: 4px; display: inline-flex; }
+  .artist:hover { text-decoration: underline; color: #fff; }
 
   .center { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; position: relative; }
   .transport { display: flex; align-items: center; gap: 18px; }

@@ -13,24 +13,26 @@
     { name: 'Radios', icon: Radio, route: ph('Radios') },
   ];
   const collection: Item[] = [
-    { name: 'Playlists', icon: ListMusic, route: ph('Playlists') },
+    { name: 'Playlists', icon: ListMusic, route: { page: 'playlists' } },
     { name: 'Albums', icon: Disc3, route: { page: 'albums' } },
-    { name: 'Tracks', icon: Music, route: ph('Tracks') },
-    { name: 'Artists', icon: User, route: ph('Artists') },
+    { name: 'Tracks', icon: Music, route: { page: 'tracks' } },
+    { name: 'Artists', icon: User, route: { page: 'artists' } },
     { name: 'Files', icon: Folder, route: ph('Files') },
     { name: 'Devices', icon: MonitorSmartphone, route: ph('Devices') },
   ];
   const smart: Item[] = [
-    { name: 'Newest tracks', icon: Clock, route: ph('Newest tracks') },
-    { name: 'Most played', icon: ChartNoAxesColumn, route: ph('Most played') },
-    { name: 'Never played', icon: CircleSlash, route: ph('Never played') },
-    { name: 'Favourite tracks', icon: Heart, route: ph('Favourite tracks') },
+    { name: 'Newest tracks', icon: Clock, route: { page: 'smart', kind: 'newest' } },
+    { name: 'Most played', icon: ChartNoAxesColumn, route: { page: 'smart', kind: 'mostPlayed' } },
+    { name: 'Never played', icon: CircleSlash, route: { page: 'smart', kind: 'neverPlayed' } },
+    { name: 'Favourite tracks', icon: Heart, route: { page: 'smart', kind: 'favourites' } },
   ];
 
   function active(r: Route) {
     const cur = app.route;
     if (r.page === 'albums') return cur.page === 'albums' || cur.page === 'album';
+    if (r.page === 'artists') return cur.page === 'artists' || cur.page === 'artist';
     if (r.page === 'placeholder') return cur.page === 'placeholder' && cur.name === r.name;
+    if (r.page === 'smart') return cur.page === 'smart' && cur.kind === r.kind;
     return cur.page === r.page;
   }
 </script>

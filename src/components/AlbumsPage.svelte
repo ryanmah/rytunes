@@ -1,9 +1,12 @@
 <script lang="ts">
   import { Play, Shuffle, LayoutGrid, List, ChevronDown, FolderOpen } from 'lucide-svelte';
   import { open } from '@tauri-apps/plugin-dialog';
-  import { api, fmtLong, fmtTime, type Album, type Track } from '../lib/api';
+  import { api, fmtLong, type Album, type Track } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import Cover from './Cover.svelte';
+  import AlbumGrid from './AlbumGrid.svelte';
+  import TrackTable from './TrackTable.svelte';
+  import { albumMenu } from '../lib/menus';
 
   type Filter = 'all' | 'recent' | 'lossless' | 'youtube';
   type Sort = 'artist' | 'title' | 'year' | 'added';
@@ -108,33 +111,17 @@
       {/if}
     </div>
   {:else if view === 'grid'}
-    <div class="grid">
-      {#each shown as a (a.id)}
-        <div class="card" role="button" tabindex="0"
-             onclick={() => app.navigate({ page: 'album', id: a.id })}
-             onkeydown={(e) => e.key === 'Enter' && app.navigate({ page: 'album', id: a.id })}>
-          <div class="art">
-            <Cover albumId={a.id} />
-            <button class="play" title="Play {a.title}" onclick={(e) => { e.stopPropagation(); api.playAlbum(a.id); }}>
-              <Play size={18} fill="#000" />
-            </button>
-          </div>
-          <div class="title">{a.title}</div>
-          <div class="artist">{a.artist}</div>
-          <div class="meta">{[a.year, a.format].filter(Boolean).join(' · ')}</div>
-        </div>
-      {/each}
-    </div>
+    <AlbumGrid albums={shown} />
   {:else}
     <div class="list">
       {#each shown as a (a.id)}
-        <section>
+        <section role="group" oncontextmenu={(e) => app.openMenu(e, albumMenu(a))}>
           <button class="lcover" onclick={() => app.navigate({ page: 'album', id: a.id })}><Cover albumId={a.id} /></button>
           <div class="lbody">
             <div class="lhead">
               <div>
                 <button class="ltitle" onclick={() => app.navigate({ page: 'album', id: a.id })}>{a.title}</button>
-                <div class="lartist">{a.artist}</div>
+                <button class="lartist" onclick={() => app.navigate({ page: 'artist', name: a.artist })}>{a.artist}</button>
                 <div class="lmeta">{[a.year, `${a.trackCount} songs`, fmtLong(a.durationMs), a.format].filter(Boolean).join(' · ')}</div>
               </div>
               <div class="lbtns">
@@ -142,16 +129,8 @@
                 <button class="pill" onclick={() => api.playAlbum(a.id, undefined, true)}><Shuffle size={14} /> Shuffle</button>
               </div>
             </div>
-            <div class="ltracks">
-              {#each tracks[a.id] ?? [] as t, i (t.id)}
-                {@const playing = app.current?.id === t.id}
-                <button class="lrow" class:playing ondblclick={() => api.playAlbum(a.id, i)}>
-                  <span class="n tabular">{t.trackNo ?? i + 1}</span>
-                  <span class="t">{t.title}</span>
-                  <span class="d tabular">{fmtTime(t.durationMs)}</span>
-                </button>
-              {/each}
-            </div>
+            <TrackTable tracks={tracks[a.id] ?? []} header={false} columns={['index', 'title', 'heart', 'time']}
+                        onplay={(_, i) => api.playAlbum(a.id, i)} />
           </div>
         </section>
       {/each}
@@ -177,19 +156,6 @@
   .toggle button { width: 30px; height: 28px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-secondary); }
   .toggle button.on { background: #fff; color: #000; }
 
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 28px 22px; }
-  .card { cursor: pointer; outline: none; min-width: 0; }
-  .art { position: relative; }
-  .play {
-    position: absolute; right: 10px; bottom: 10px; width: 40px; height: 40px; border-radius: 50%; background: #fff;
-    display: flex; align-items: center; justify-content: center; color: #000; opacity: 0; transform: translateY(6px);
-    transition: opacity 0.15s, transform 0.15s; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
-  }
-  .card:hover .play, .card:focus-visible .play { opacity: 1; transform: none; }
-  .play:hover { transform: scale(1.06) !important; }
-  .title { font-size: 14px; font-weight: 600; margin-top: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .artist { font-size: 13px; color: var(--text-secondary); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .meta { font-size: 12px; color: var(--text-tertiary); margin-top: 3px; }
 
   .list section { display: flex; gap: 32px; padding: 28px 0; border-top: 1px solid var(--border-subtle); }
   .list section:first-child { border-top: 0; padding-top: 0; }
@@ -197,15 +163,10 @@
   .lbody { flex: 1; min-width: 0; }
   .lhead { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
   .ltitle { font-size: 24px; font-weight: 800; letter-spacing: -0.4px; text-align: left; }
-  .lartist { color: var(--accent); font-size: 15px; font-weight: 600; margin-top: 4px; }
+  .lartist { color: var(--accent); font-size: 15px; font-weight: 600; margin-top: 4px; display: block; }
+  .lartist:hover { text-decoration: underline; }
   .lmeta { color: var(--text-tertiary); font-size: 12px; margin-top: 6px; }
   .lbtns { display: flex; gap: 8px; align-items: flex-start; }
-  .lrow { display: flex; align-items: center; width: 100%; height: 36px; padding: 0 10px; border-radius: 6px; font-size: 13px; text-align: left; border-bottom: 1px solid var(--border-table-row); }
-  .lrow:hover { background: rgba(255, 255, 255, 0.04); }
-  .lrow.playing { color: var(--accent); font-weight: 600; background: var(--bg-row-playing); }
-  .n { width: 32px; color: var(--text-tertiary); }
-  .t { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .d { color: var(--text-secondary); }
 
   .empty { padding: 80px 0; max-width: 520px; color: var(--text-secondary); line-height: 1.55; }
   .empty h2 { color: #fff; font-size: 24px; font-weight: 800; margin: 0 0 8px; }

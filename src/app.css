@@ -96,3 +96,5 @@ input { font: inherit; color: inherit; }
 ::-webkit-scrollbar-thumb { background: #2a2a2f; border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background-color: #3a3a40; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+body.dragging-rows, body.dragging-rows * { cursor: grabbing !important; user-select: none; }

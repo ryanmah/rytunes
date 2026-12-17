@@ -1,11 +1,29 @@
-// Shared UI state: navigation, library data, the player snapshot and backdrop colours.
-import { api, events, type Album, type LibraryInfo, type PlayerState } from './api';
+// Shared UI state: navigation, library data, the player snapshot, favourites,
+// menus/prompts and backdrop colours.
+import { api, events, type Album, type LibraryInfo, type PlayerState, type Playlist, type SmartKind, type Track } from './api';
 
 export type Route =
   | { page: 'albums' }
   | { page: 'album'; id: string }
+  | { page: 'tracks' }
+  | { page: 'artists'; name?: string }
+  | { page: 'artist'; name: string }
+  | { page: 'nowPlaying'; tab?: 'lyrics' | 'next' | 'album' }
+  | { page: 'playlists'; id?: number }
+  | { page: 'smart'; kind: SmartKind }
   | { page: 'settings' }
   | { page: 'placeholder'; name: string };
+
+export const smartNames: Record<SmartKind, string> = {
+  newest: 'Newest tracks',
+  mostPlayed: 'Most played',
+  neverPlayed: 'Never played',
+  favourites: 'Favourite tracks',
+};
+
+export type MenuItem =
+  | { separator: true }
+  | { label: string; action?: () => void; disabled?: boolean; danger?: boolean; submenu?: MenuItem[] };
 
 const WARM = { primary: '#c25a1e', secondary: '#7a1e3a' };
 
@@ -15,12 +33,16 @@ class AppStore {
   future: Route[] = [];
   canBack = $state(false);
   canForward = $state(false);
+  scroller = $state<HTMLElement | null>(null);
 
   search = $state('');
   albums = $state<Album[]>([]);
+  playlists = $state<Playlist[]>([]);
   info = $state<LibraryInfo | null>(null);
   scan = $state<{ done: number; total: number } | null>(null);
   scanMessage = $state<string | null>(null);
+  /** Bumped when the library or play counts change, so pages reload. */
+  version = $state(0);
 
   player = $state<PlayerState>({
     queue: [], index: null, playing: false, positionMs: 0, durationMs: 0,
@@ -28,6 +50,14 @@ class AppStore {
   });
   queueOpen = $state(false);
   sidebarCollapsed = $state(localStorage.getItem('sidebarCollapsed') === '1');
+
+  /** Favourite changes made this session, layered over the values tracks were loaded with. */
+  favs = $state<Record<number, boolean>>({});
+
+  menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  prompt = $state<{ title: string; value: string; ok: string; resolve: (v: string | null) => void } | null>(null);
+  toast = $state<string | null>(null);
+  private toastTimer = 0;
 
   backdrop = $state(WARM);
 
@@ -43,6 +73,8 @@ class AppStore {
     this.route = r;
     this.sync();
   }
+  /** Replace the current route without adding history (e.g. picking an artist in the split view). */
+  replace(r: Route) { this.route = r; }
   back() {
     const r = this.history.pop();
     if (!r) return;
@@ -67,6 +99,29 @@ class AppStore {
     localStorage.setItem('sidebarCollapsed', this.sidebarCollapsed ? '1' : '0');
   }
 
+  isFav(t: Track) { return this.favs[t.id] ?? t.favourite; }
+  async setFav(tracks: Track[], on: boolean) {
+    for (const t of tracks) {
+      this.favs[t.id] = on;
+      await api.setFavourite(t.id, on);
+    }
+    this.version++;
+  }
+
+  openMenu(e: MouseEvent, items: MenuItem[]) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.menu = { x: e.clientX, y: e.clientY, items };
+  }
+  ask(title: string, value = '', ok = 'Save'): Promise<string | null> {
+    return new Promise((resolve) => (this.prompt = { title, value, ok, resolve }));
+  }
+  notify(msg: string) {
+    this.toast = msg;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => (this.toast = null), 2600);
+  }
+
   /** Tints the page with colours from an album cover, or the warm default. */
   async tintFromAlbum(id: string | null) {
     if (!id) { this.backdrop = WARM; return; }
@@ -75,11 +130,17 @@ class AppStore {
   resetTint() { this.backdrop = WARM; }
 
   async refresh() {
-    [this.info, this.albums] = await Promise.all([api.libraryInfo(), api.albums()]);
+    [this.info, this.albums, this.playlists] = await Promise.all([api.libraryInfo(), api.albums(), api.playlists()]);
+    this.version++;
+  }
+  async refreshPlaylists() {
+    this.playlists = await api.playlists();
+    this.version++;
   }
 
   async init() {
     await events.playerState((s) => (this.player = s));
+    await events.trackPlayed(() => this.version++);
     await events.scanProgress((p) => (this.scan = p));
     await events.scanDone(async (d) => {
       this.scan = null;

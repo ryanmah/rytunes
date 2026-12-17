@@ -17,7 +17,7 @@ use tauri::http::{Response, StatusCode};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use covers::{CoverCache, Palette};
-use library::{Album, Library, ScanReport, Stats, Track};
+use library::{Album, ArtistSummary, Library, Lyrics, Playlist, ScanReport, SmartKind, Stats, Track, TrackDetails};
 use player::{Command, Player, PlayerState, Repeat};
 
 const FOLDER_KEY: &str = "library_folder";
@@ -160,6 +160,142 @@ fn play_album(state: State<AppState>, id: String, start: Option<usize>, shuffle:
     Ok(())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ArtistDetail {
+    artist: ArtistSummary,
+    albums: Vec<Album>,
+    top_tracks: Vec<Track>,
+}
+
+#[tauri::command]
+fn all_tracks(state: State<AppState>) -> Res<Vec<Track>> {
+    state.library.lock().all_tracks().map_err(err)
+}
+
+#[tauri::command]
+fn artists(state: State<AppState>) -> Res<Vec<ArtistSummary>> {
+    state.library.lock().artists().map_err(err)
+}
+
+#[tauri::command]
+fn artist(state: State<AppState>, name: String) -> Res<ArtistDetail> {
+    let lib = state.library.lock();
+    let artist = lib.artists().map_err(err)?.into_iter().find(|a| a.name == name).ok_or("Artist not found")?;
+    Ok(ArtistDetail {
+        albums: lib.artist_albums(&name).map_err(err)?,
+        top_tracks: lib.artist_top_tracks(&name, 5).map_err(err)?,
+        artist,
+    })
+}
+
+#[tauri::command]
+fn smart_playlist(state: State<AppState>, kind: SmartKind) -> Res<Vec<Track>> {
+    state.library.lock().smart(kind).map_err(err)
+}
+
+#[tauri::command]
+fn set_favourite(state: State<AppState>, id: i64, on: bool) -> Res<()> {
+    state.library.lock().set_favourite(id, on).map_err(err)
+}
+
+fn track_path(state: &AppState, id: i64) -> Res<String> {
+    Ok(state.library.lock().track(id).map_err(err)?.ok_or("Track not found")?.path)
+}
+
+#[tauri::command]
+async fn lyrics(state: State<'_, AppState>, id: i64) -> Res<Option<Lyrics>> {
+    let path = track_path(&state, id)?;
+    Ok(library::read_lyrics(Path::new(&path)))
+}
+
+#[tauri::command]
+async fn track_details(state: State<'_, AppState>, id: i64) -> Res<TrackDetails> {
+    let path = track_path(&state, id)?;
+    Ok(library::track_details(Path::new(&path)))
+}
+
+#[tauri::command]
+fn playlists(state: State<AppState>) -> Res<Vec<Playlist>> {
+    state.library.lock().playlists().map_err(err)
+}
+
+#[tauri::command]
+fn create_playlist(state: State<AppState>, name: String, track_ids: Vec<i64>) -> Res<i64> {
+    state.library.lock().create_playlist(&name, &track_ids).map_err(err)
+}
+
+#[tauri::command]
+fn rename_playlist(state: State<AppState>, id: i64, name: String) -> Res<()> {
+    state.library.lock().rename_playlist(id, &name).map_err(err)
+}
+
+#[tauri::command]
+fn delete_playlist(state: State<AppState>, id: i64) -> Res<()> {
+    state.library.lock().delete_playlist(id).map_err(err)
+}
+
+#[tauri::command]
+fn playlist_tracks(state: State<AppState>, id: i64) -> Res<Vec<Track>> {
+    state.library.lock().playlist_tracks(id).map_err(err)
+}
+
+#[tauri::command]
+fn add_to_playlist(state: State<AppState>, id: i64, track_ids: Vec<i64>) -> Res<()> {
+    state.library.lock().add_to_playlist(id, &track_ids).map_err(err)
+}
+
+#[tauri::command]
+fn set_playlist_tracks(state: State<AppState>, id: i64, track_ids: Vec<i64>) -> Res<()> {
+    state.library.lock().set_playlist_tracks(id, &track_ids).map_err(err)
+}
+
+fn load_tracks(state: &AppState, ids: &[i64]) -> Res<Vec<Track>> {
+    let tracks = state.library.lock().tracks(ids).map_err(err)?;
+    if tracks.is_empty() {
+        return Err("No playable tracks".into());
+    }
+    Ok(tracks)
+}
+
+/// Plays a list of tracks (a playlist, search results, an artist...).
+#[tauri::command]
+fn play_tracks(state: State<AppState>, ids: Vec<i64>, start: Option<usize>, shuffle: Option<bool>) -> Res<()> {
+    let tracks = load_tracks(&state, &ids)?;
+    if let Some(s) = shuffle {
+        state.player.send(Command::Shuffle(s));
+    }
+    let start = match (start, shuffle) {
+        (Some(i), _) => i,
+        (None, Some(true)) => (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().subsec_nanos() as usize) % tracks.len(),
+        _ => 0,
+    };
+    state.player.send(Command::Load { queue: tracks, start });
+    Ok(())
+}
+
+#[tauri::command]
+fn enqueue(state: State<AppState>, ids: Vec<i64>, next: bool) -> Res<()> {
+    let tracks = load_tracks(&state, &ids)?;
+    state.player.send(Command::Enqueue { tracks, next });
+    Ok(())
+}
+
+#[tauri::command]
+fn remove_from_queue(state: State<AppState>, index: usize) {
+    state.player.send(Command::RemoveFromQueue(index));
+}
+
+#[tauri::command]
+fn move_in_queue(state: State<AppState>, from: usize, to: usize) {
+    state.player.send(Command::MoveInQueue { from, to });
+}
+
+#[tauri::command]
+fn clear_queue(state: State<AppState>) {
+    state.player.send(Command::ClearQueue);
+}
+
 #[tauri::command]
 fn player_state(state: State<AppState>) -> PlayerState {
     state.player.state()
@@ -228,6 +364,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .register_asynchronous_uri_scheme_protocol("cover", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_string();
@@ -249,9 +386,20 @@ pub fn run() {
             let folder = library.setting(FOLDER_KEY);
 
             let handle = app.handle().clone();
-            let player = Player::spawn(Box::new(move |s: &PlayerState| {
-                let _ = handle.emit("player-state", s);
-            }));
+            let played_handle = app.handle().clone();
+            let player = Player::spawn(
+                Box::new(move |s: &PlayerState| {
+                    let _ = handle.emit("player-state", s);
+                }),
+                // Count the play, then tell the UI so play counts refresh.
+                Box::new(move |t: &Track| {
+                    let state = played_handle.state::<AppState>();
+                    if let Err(e) = state.library.lock().record_play(t.id) {
+                        log::warn!("recording play: {e}");
+                    }
+                    let _ = played_handle.emit("track-played", t.id);
+                }),
+            );
 
             app.manage(AppState {
                 db_path,
@@ -277,6 +425,25 @@ pub fn run() {
             album_palette,
             play_album,
             player_state,
+            all_tracks,
+            artists,
+            artist,
+            smart_playlist,
+            set_favourite,
+            lyrics,
+            track_details,
+            playlists,
+            create_playlist,
+            rename_playlist,
+            delete_playlist,
+            playlist_tracks,
+            add_to_playlist,
+            set_playlist_tracks,
+            play_tracks,
+            enqueue,
+            remove_from_queue,
+            move_in_queue,
+            clear_queue,
             toggle_pause,
             next_track,
             previous_track,

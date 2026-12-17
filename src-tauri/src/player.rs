@@ -70,9 +70,17 @@ pub enum Command {
     Shuffle(bool),
     Repeat(Repeat),
     PlayIndex(usize),
+    /// Add tracks after the current one (`next`) or at the end of the queue.
+    Enqueue { tracks: Vec<Track>, next: bool },
+    RemoveFromQueue(usize),
+    MoveInQueue { from: usize, to: usize },
+    /// Clears everything except the current track.
+    ClearQueue,
 }
 
 pub type Listener = Box<dyn Fn(&PlayerState) + Send + 'static>;
+/// Called once per play, when a track passes half its length (or 4 minutes).
+pub type PlayedListener = Box<dyn Fn(&Track) + Send + 'static>;
 
 #[derive(Clone)]
 pub struct Player {
@@ -83,13 +91,13 @@ pub struct Player {
 impl Player {
     /// Starts the engine thread. `listener` is called (on that thread) whenever
     /// the state changes and about four times a second while playing.
-    pub fn spawn(listener: Listener) -> Self {
+    pub fn spawn(listener: Listener, on_played: PlayedListener) -> Self {
         let (tx, rx) = unbounded();
         let state = Arc::new(Mutex::new(PlayerState::default()));
         let st = state.clone();
         thread::Builder::new()
             .name("rytunes-player".into())
-            .spawn(move || Engine::new(rx, st, listener).run())
+            .spawn(move || Engine::new(rx, st, listener, on_played).run())
             .expect("spawn player thread");
         Self { tx, state }
     }
@@ -122,6 +130,9 @@ struct Engine {
     rx: Receiver<Command>,
     shared: Arc<Mutex<PlayerState>>,
     listener: Listener,
+    on_played: PlayedListener,
+    /// Whether the current track has been counted as played yet.
+    counted: bool,
     state: PlayerState,
     /// Queue in the order it was given, restored when shuffle is turned off.
     original: Vec<Track>,
@@ -131,11 +142,13 @@ struct Engine {
 }
 
 impl Engine {
-    fn new(rx: Receiver<Command>, shared: Arc<Mutex<PlayerState>>, listener: Listener) -> Self {
+    fn new(rx: Receiver<Command>, shared: Arc<Mutex<PlayerState>>, listener: Listener, on_played: PlayedListener) -> Self {
         Self {
             rx,
             shared,
             listener,
+            on_played,
+            counted: false,
             state: PlayerState::default(),
             original: vec![],
             stream: None,
@@ -187,6 +200,14 @@ impl Engine {
     fn tick(&mut self) -> bool {
         let Some(sink) = &self.sink else { return false };
         self.state.position_ms = sink.get_pos().as_millis() as u64;
+        let pos = self.state.position_ms;
+        let dur = self.state.duration_ms;
+        if !self.counted && dur > 0 && (pos * 2 >= dur || pos >= 240_000) {
+            self.counted = true;
+            if let Some(t) = self.state.current() {
+                (self.on_played)(t);
+            }
+        }
         if self.state.playing && sink.empty() {
             self.advance(true);
             return true;
@@ -259,6 +280,74 @@ impl Engine {
                 }
             }
             Command::Repeat(r) => self.state.repeat = r,
+            Command::Enqueue { tracks, next } => {
+                let at = match (next, self.state.index) {
+                    (true, Some(i)) => i + 1,
+                    _ => self.state.queue.len(),
+                };
+                let was_empty = self.state.queue.is_empty();
+                for (k, t) in tracks.iter().enumerate() {
+                    self.state.queue.insert(at + k, t.clone());
+                }
+                self.original.extend(tracks);
+                if was_empty {
+                    // Nothing was loaded: start playing the new queue.
+                    self.state.index = Some(0);
+                    self.play_at(0);
+                }
+            }
+            Command::RemoveFromQueue(i) => {
+                if i >= self.state.queue.len() {
+                    return;
+                }
+                let removed = self.state.queue.remove(i);
+                if let Some(pos) = self.original.iter().position(|t| t.path == removed.path) {
+                    self.original.remove(pos);
+                }
+                match self.state.index {
+                    Some(cur) if cur == i => {
+                        // Removing the playing track moves on to what's now at `i`.
+                        if i < self.state.queue.len() {
+                            self.play_at(i);
+                        } else {
+                            self.stop();
+                            self.state.index = if self.state.queue.is_empty() { None } else { Some(0) };
+                        }
+                    }
+                    Some(cur) if cur > i => self.state.index = Some(cur - 1),
+                    _ => {}
+                }
+            }
+            Command::MoveInQueue { from, to } => {
+                let len = self.state.queue.len();
+                if from >= len || to >= len || from == to {
+                    return;
+                }
+                let t = self.state.queue.remove(from);
+                self.state.queue.insert(to, t);
+                if let Some(cur) = self.state.index {
+                    self.state.index = Some(if cur == from {
+                        to
+                    } else if from < cur && to >= cur {
+                        cur - 1
+                    } else if from > cur && to <= cur {
+                        cur + 1
+                    } else {
+                        cur
+                    });
+                }
+            }
+            Command::ClearQueue => match self.state.current().cloned() {
+                Some(t) => {
+                    self.state.queue = vec![t.clone()];
+                    self.original = vec![t];
+                    self.state.index = Some(0);
+                }
+                None => {
+                    self.state.queue.clear();
+                    self.original.clear();
+                }
+            },
         }
     }
 
@@ -312,6 +401,7 @@ impl Engine {
     fn play_at(&mut self, i: usize) {
         let Some(track) = self.state.queue.get(i).cloned() else { return };
         self.stop();
+        self.counted = false;
         self.state.index = Some(i);
         self.state.duration_ms = track.duration_ms;
         self.state.error = None;

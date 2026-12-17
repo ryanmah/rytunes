@@ -3,7 +3,8 @@
   import { app } from '../lib/app.svelte';
 
   function onInput() {
-    if (app.route.page !== 'albums') app.navigate({ page: 'albums' });
+    // Search filters Albums and Tracks; from anywhere else it jumps to Albums.
+    if (app.route.page !== 'albums' && app.route.page !== 'tracks') app.navigate({ page: 'albums' });
   }
 </script>
 
