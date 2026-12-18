@@ -9,6 +9,7 @@ mod player;
 mod podcasts;
 mod stream;
 mod sync;
+mod update;
 mod youtube;
 
 use std::collections::HashMap;
@@ -943,6 +944,47 @@ async fn podcast_play(state: State<'_, AppState>, ids: Vec<i64>, start: usize) -
 // ---- Radio (NTS) ---------------------------------------------------------
 
 #[tauri::command]
+async fn update_check() -> Res<update::UpdateCheck> {
+    tauri::async_runtime::spawn_blocking(update::check).await.map_err(|e| e.to_string())
+}
+
+/// Downloads the newest build and starts installing it; quits when the
+/// installer or the new copy takes over.
+#[tauri::command]
+async fn update_install(app: AppHandle) -> Res<String> {
+    let check = tauri::async_runtime::spawn_blocking(update::check).await.map_err(|e| e.to_string())?;
+    if let Some(e) = check.error {
+        return Err(e);
+    }
+    let release = check.latest.ok_or("No ryTunes build found on GitHub.")?;
+    let asset = release.asset.ok_or("That build has no file for this computer yet.")?;
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("updates");
+    let a = app.clone();
+    let file = tauri::async_runtime::spawn_blocking(move || {
+        update::download(&asset, &dir, |done, total| {
+            let _ = a.emit("update-progress", serde_json::json!({ "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let quit = update::install(&file, check.method)?;
+    if quit {
+        // Give the installer a moment to start before getting out of its way.
+        let a = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            a.exit(0);
+        });
+        Ok("restarting".into())
+    } else {
+        Ok(match check.method {
+            "dmg" => "Opened the disk image: drag ryTunes into Applications, replacing the old copy, then reopen it.".into(),
+            _ => "Opened the package in your software installer: finish installing there, then reopen ryTunes.".into(),
+        })
+    }
+}
+
+#[tauri::command]
 async fn nts_search(state: State<'_, AppState>, query: String) -> Res<nts::RadioSearch> {
     state.nts.search(&query).await.map_err(|e| format!("{e:#}"))
 }
@@ -1251,6 +1293,8 @@ pub fn run() {
             podcast_export_opml,
             podcast_play,
             yt_home,
+            update_check,
+            update_install,
             nts_search,
             nts_live,
             nts_mixtapes,

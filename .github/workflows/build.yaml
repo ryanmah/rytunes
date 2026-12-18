@@ -51,6 +51,8 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Lets Settings → Update compare this build with the newest release.
+          RYTUNES_BUILD: ${{ github.run_number }}
         with:
           tagName: rust-build-${{ github.run_number }}
           releaseName: ryTunes (Rust) build ${{ github.run_number }}

@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { FolderOpen, RefreshCw, Check, X } from 'lucide-svelte';
+  import { FolderOpen, RefreshCw, Check, X, Download, ExternalLink } from 'lucide-svelte';
+  import { openUrl } from '@tauri-apps/plugin-opener';
   import { open } from '@tauri-apps/plugin-dialog';
-  import { api, type YtSettings, type YtStatus } from '../lib/api';
+  import { api, events, fmtBytes, type YtSettings, type YtStatus, type UpdateCheck } from '../lib/api';
   import { app } from '../lib/app.svelte';
 
   let { section }: { section?: 'youtube' } = $props();
@@ -10,6 +11,32 @@
   let ytEl = $state<HTMLElement>();
 
   $effect(() => { app.resetTint(); });
+
+  // Updates from GitHub.
+  let upd = $state<UpdateCheck | null>(null);
+  let checking = $state(false);
+  let updError = $state<string | null>(null);
+  let installing = $state<{ done: number; total: number } | null>(null);
+  let updMessage = $state<string | null>(null);
+  async function checkUpdates() {
+    checking = true; updError = null;
+    try { upd = await api.updateCheck(); updError = upd.error; } catch (e) { updError = String(e); } finally { checking = false; }
+  }
+  $effect(() => { checkUpdates(); });
+  $effect(() => {
+    const un = events.updateProgress((p) => (installing = p));
+    return () => { un.then((f) => f()); };
+  });
+  async function installUpdate() {
+    installing = { done: 0, total: upd?.latest?.asset?.size ?? 0 }; updError = null; updMessage = null;
+    try {
+      const r = await api.updateInstall();
+      updMessage = r === 'restarting' ? 'Installing… ryTunes will restart on the new version.' : r;
+      if (r !== 'restarting') installing = null;
+    } catch (e) { updError = String(e); installing = null; }
+  }
+  const when = (iso: string) => iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const how = $derived(upd ? { installer: 'Installs in place and restarts ryTunes.', appimage: 'Replaces this AppImage and restarts ryTunes.', deb: 'Installs the .deb (asks for your password) and restarts ryTunes.', dmg: 'Downloads the disk image and opens it for you to drag into Applications.' }[upd.method] : '');
   $effect(() => {
     api.ytSettings().then((s) => (yt = s));
     api.ytStatus().then((s) => (status = s));
@@ -41,6 +68,40 @@
 
 <div class="page">
   <h1>Settings</h1>
+  <section>
+    <h2>Update ryTunes</h2>
+    <div class="field">
+      <div>
+        <div class="label">{upd?.current ? `This is build ${upd.current}` : 'This is a development build'}</div>
+        <div class="value">
+          {#if checking}Checking GitHub for a newer build…
+          {:else if updError}<span class="err">{updError}</span>
+          {:else if upd?.available && upd.latest}Build {upd.latest.build} is available ({when(upd.latest.published)}{upd.latest.asset ? ` · ${fmtBytes(upd.latest.asset.size)}` : ''}). {how}
+          {:else if upd?.latest}You're up to date (newest is build {upd.latest.build}, {when(upd.latest.published)}).
+          {:else if upd}No ryTunes builds with a file for this computer were found on GitHub.{/if}
+        </div>
+      </div>
+      <div class="row">
+        <button class="pill" onclick={checkUpdates} disabled={checking || !!installing}><RefreshCw size={15} /> Check</button>
+        {#if upd?.available}
+          <button class="pill selected" onclick={installUpdate} disabled={!!installing}><Download size={15} /> {upd.method === 'dmg' ? 'Download update' : 'Update and restart'}</button>
+        {/if}
+      </div>
+    </div>
+    {#if installing}
+      <div class="progress">
+        <div class="bar"><span style:width="{installing.total ? (installing.done / installing.total) * 100 : 0}%"></span></div>
+        <span>{installing.total && installing.done >= installing.total ? 'Downloaded. Starting the install…' : `Downloading ${fmtBytes(installing.done)} of ${fmtBytes(installing.total)}`}</span>
+      </div>
+    {/if}
+    {#if updMessage}<p class="note strong">{updMessage}</p>{/if}
+    {#if upd?.available && upd.latest?.notes}
+      <div class="notes"><div class="label">What's new in build {upd.latest.build}</div><pre>{upd.latest.notes}</pre></div>
+    {/if}
+    {#if upd?.latest}
+      <button class="link" onclick={() => openUrl(upd!.latest!.page)}><ExternalLink size={12} /> See all builds on GitHub</button>
+    {/if}
+  </section>
   <section>
     <h2>Collection</h2>
     <div class="field">
@@ -146,6 +207,15 @@
     height: 34px; border-radius: 8px; background: var(--bg-control); color: #fff; border: 1px solid var(--border-strong);
     padding: 0 10px; font: inherit; font-size: 13px; flex-shrink: 0;
   }
+  .err { color: var(--accent-badge-text); }
+  .progress { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-secondary); padding-bottom: 8px; }
+  .bar { height: 4px; border-radius: 4px; background: var(--track-inactive); overflow: hidden; }
+  .bar span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
+  .note.strong { color: var(--text-primary, #fff); font-size: 13px; }
+  .notes { border-top: 1px solid var(--border-table-row); padding-top: 12px; margin-top: 4px; }
+  .notes pre { white-space: pre-wrap; font: inherit; font-size: 12px; line-height: 1.5; color: var(--text-secondary); margin: 6px 0 0; max-height: 180px; overflow-y: auto; }
+  .link { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-tertiary); margin-top: 10px; }
+  .link:hover { color: #fff; }
   .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
   .check input { accent-color: var(--accent); width: 16px; height: 16px; }
 </style>

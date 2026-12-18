@@ -105,6 +105,8 @@ export const api = {
   ytHome: (refresh = false) => invoke<YtHome>('yt_home', { refresh }),
   ntsLive: () => invoke<NtsChannel[]>('nts_live'),
   ntsMixtapes: () => invoke<NtsMixtape[]>('nts_mixtapes'),
+  updateCheck: () => invoke<UpdateCheck>('update_check'),
+  updateInstall: () => invoke<string>('update_install'),
   ntsSearch: (query: string) => invoke<NtsSearch>('nts_search', { query }),
   ntsShows: (refresh = false) => invoke<NtsShow[]>('nts_shows', { refresh }),
   ntsShow: (alias: string) => invoke<NtsShow>('nts_show', { alias }),
@@ -170,7 +172,11 @@ export const api = {
   setRepeat: (mode: Repeat) => invoke<void>('set_repeat', { mode }),
 };
 
+export interface UpdateRelease { build: number; tag: string; name: string; notes: string; published: string; page: string; asset: { name: string; size: number } | null }
+export interface UpdateCheck { current: number | null; latest: UpdateRelease | null; available: boolean; error: string | null; method: 'installer' | 'appimage' | 'deb' | 'dmg' }
+
 export const events = {
+  updateProgress: (f: (p: { done: number; total: number }) => void) => listen<{ done: number; total: number }>('update-progress', (e) => f(e.payload)),
   playerState: (f: (s: PlayerState) => void): Promise<UnlistenFn> => listen<PlayerState>('player-state', (e) => f(e.payload)),
   scanProgress: (f: (p: { done: number; total: number }) => void) => listen<{ done: number; total: number }>('scan-progress', (e) => f(e.payload)),
   trackPlayed: (f: (id: number) => void) => listen<number>('track-played', (e) => f(e.payload)),
