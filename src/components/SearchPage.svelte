@@ -12,10 +12,9 @@
   let lib = $state<LibrarySearch | null>(null);
   let ytError = $state<string | null>(null);
   let ytLoading = $state(false);
-  let ytTimer = 0;
 
   $effect(() => { app.resetTint(); });
-  // Library results come straight back; YouTube waits until typing pauses.
+  // Runs once per submitted search (Enter in the top bar).
   $effect(() => {
     const query = q;
     app.version;
@@ -29,13 +28,7 @@
     catch (e) { if (q === query) ytError = String(e); }
     finally { if (q === query) ytLoading = false; }
   }
-  $effect(() => {
-    q;
-    clearTimeout(ytTimer);
-    ytError = null;
-    ytTimer = window.setTimeout(() => loadYt(), 450);
-    return () => clearTimeout(ytTimer);
-  });
+  $effect(() => { q; ytError = null; loadYt(); });
 
   const yt = $derived(app.ytResults[q]);
   const libEmpty = $derived(!!lib && !lib.albums.length && !lib.artists.length && !lib.tracks.length);

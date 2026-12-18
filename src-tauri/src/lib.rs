@@ -241,7 +241,7 @@ fn start_scan(app: &AppHandle, state: &AppState, folder: String) {
 }
 
 #[tauri::command]
-fn library_info(state: State<AppState>) -> Res<LibraryInfo> {
+async fn library_info(state: State<'_, AppState>) -> Res<LibraryInfo> {
     let lib = state.library.lock();
     Ok(LibraryInfo {
         folder: lib.setting(FOLDER_KEY),
@@ -251,26 +251,26 @@ fn library_info(state: State<AppState>) -> Res<LibraryInfo> {
 }
 
 #[tauri::command]
-fn set_library_folder(app: AppHandle, state: State<AppState>, path: String) -> Res<()> {
+async fn set_library_folder(app: AppHandle, state: State<'_, AppState>, path: String) -> Res<()> {
     state.library.lock().set_setting(FOLDER_KEY, &path).map_err(err)?;
     start_scan(&app, &state, path);
     Ok(())
 }
 
 #[tauri::command]
-fn rescan(app: AppHandle, state: State<AppState>) -> Res<()> {
+async fn rescan(app: AppHandle, state: State<'_, AppState>) -> Res<()> {
     let folder = current_folder(&state).ok_or("No music folder chosen yet")?;
     start_scan(&app, &state, folder);
     Ok(())
 }
 
 #[tauri::command]
-fn albums(state: State<AppState>) -> Res<Vec<Album>> {
+async fn albums(state: State<'_, AppState>) -> Res<Vec<Album>> {
     state.library.lock().albums().map_err(err)
 }
 
 #[tauri::command]
-fn album(state: State<AppState>, id: String) -> Res<AlbumDetail> {
+async fn album(state: State<'_, AppState>, id: String) -> Res<AlbumDetail> {
     let lib = state.library.lock();
     let album = lib.album(&id).map_err(err)?.ok_or("Album not found")?;
     let tracks = lib.album_tracks(&id).map_err(err)?;
@@ -290,7 +290,7 @@ async fn album_palette(state: State<'_, AppState>, id: String) -> Res<Option<Pal
 }
 
 #[tauri::command]
-fn play_album(state: State<AppState>, id: String, start: Option<usize>, shuffle: Option<bool>) -> Res<()> {
+async fn play_album(state: State<'_, AppState>, id: String, start: Option<usize>, shuffle: Option<bool>) -> Res<()> {
     let tracks = state.library.lock().album_tracks(&id).map_err(err)?;
     if tracks.is_empty() {
         return Err("Album has no tracks".into());
@@ -317,17 +317,17 @@ struct ArtistDetail {
 }
 
 #[tauri::command]
-fn all_tracks(state: State<AppState>) -> Res<Vec<Track>> {
+async fn all_tracks(state: State<'_, AppState>) -> Res<Vec<Track>> {
     state.library.lock().all_tracks().map_err(err)
 }
 
 #[tauri::command]
-fn artists(state: State<AppState>) -> Res<Vec<ArtistSummary>> {
+async fn artists(state: State<'_, AppState>) -> Res<Vec<ArtistSummary>> {
     state.library.lock().artists().map_err(err)
 }
 
 #[tauri::command]
-fn artist(state: State<AppState>, name: String) -> Res<ArtistDetail> {
+async fn artist(state: State<'_, AppState>, name: String) -> Res<ArtistDetail> {
     let lib = state.library.lock();
     let (albums, appears_on) = lib.artist_albums(&name).map_err(err)?;
     let mut artist = lib
@@ -359,7 +359,7 @@ struct HomeData {
 }
 
 #[tauri::command]
-fn home(state: State<AppState>) -> Res<HomeData> {
+async fn home(state: State<'_, AppState>) -> Res<HomeData> {
     let lib = state.library.lock();
     Ok(HomeData {
         recently_added: lib.recently_added_albums(18).map_err(err)?,
@@ -377,18 +377,24 @@ struct LibrarySearch {
 }
 
 #[tauri::command]
-fn search_library(state: State<AppState>, query: String) -> Res<LibrarySearch> {
+async fn search_library(state: State<'_, AppState>, query: String) -> Res<LibrarySearch> {
     let (albums, artists, tracks) = state.library.lock().search(&query, 8).map_err(err)?;
     Ok(LibrarySearch { albums, artists, tracks })
 }
 
+/// Text-only suggestions for the search box (no artwork, no network).
 #[tauri::command]
-fn smart_playlist(state: State<AppState>, kind: SmartKind) -> Res<Vec<Track>> {
+async fn search_suggestions(state: State<'_, AppState>, query: String) -> Res<Vec<library::Suggestion>> {
+    state.library.lock().suggest(&query, 4).map_err(err)
+}
+
+#[tauri::command]
+async fn smart_playlist(state: State<'_, AppState>, kind: SmartKind) -> Res<Vec<Track>> {
     state.library.lock().smart(kind).map_err(err)
 }
 
 #[tauri::command]
-fn set_favourite(state: State<AppState>, id: i64, on: bool) -> Res<()> {
+async fn set_favourite(state: State<'_, AppState>, id: i64, on: bool) -> Res<()> {
     state.library.lock().set_favourite(id, on).map_err(err)
 }
 
@@ -409,37 +415,37 @@ async fn track_details(state: State<'_, AppState>, id: i64) -> Res<TrackDetails>
 }
 
 #[tauri::command]
-fn playlists(state: State<AppState>) -> Res<Vec<Playlist>> {
+async fn playlists(state: State<'_, AppState>) -> Res<Vec<Playlist>> {
     state.library.lock().playlists().map_err(err)
 }
 
 #[tauri::command]
-fn create_playlist(state: State<AppState>, name: String, track_ids: Vec<i64>) -> Res<i64> {
+async fn create_playlist(state: State<'_, AppState>, name: String, track_ids: Vec<i64>) -> Res<i64> {
     state.library.lock().create_playlist(&name, &track_ids).map_err(err)
 }
 
 #[tauri::command]
-fn rename_playlist(state: State<AppState>, id: i64, name: String) -> Res<()> {
+async fn rename_playlist(state: State<'_, AppState>, id: i64, name: String) -> Res<()> {
     state.library.lock().rename_playlist(id, &name).map_err(err)
 }
 
 #[tauri::command]
-fn delete_playlist(state: State<AppState>, id: i64) -> Res<()> {
+async fn delete_playlist(state: State<'_, AppState>, id: i64) -> Res<()> {
     state.library.lock().delete_playlist(id).map_err(err)
 }
 
 #[tauri::command]
-fn playlist_tracks(state: State<AppState>, id: i64) -> Res<Vec<Track>> {
+async fn playlist_tracks(state: State<'_, AppState>, id: i64) -> Res<Vec<Track>> {
     state.library.lock().playlist_tracks(id).map_err(err)
 }
 
 #[tauri::command]
-fn add_to_playlist(state: State<AppState>, id: i64, track_ids: Vec<i64>) -> Res<()> {
+async fn add_to_playlist(state: State<'_, AppState>, id: i64, track_ids: Vec<i64>) -> Res<()> {
     state.library.lock().add_to_playlist(id, &track_ids).map_err(err)
 }
 
 #[tauri::command]
-fn set_playlist_tracks(state: State<AppState>, id: i64, track_ids: Vec<i64>) -> Res<()> {
+async fn set_playlist_tracks(state: State<'_, AppState>, id: i64, track_ids: Vec<i64>) -> Res<()> {
     state.library.lock().set_playlist_tracks(id, &track_ids).map_err(err)
 }
 
@@ -453,7 +459,7 @@ fn load_tracks(state: &AppState, ids: &[i64]) -> Res<Vec<Track>> {
 
 /// Plays a list of tracks (a playlist, search results, an artist...).
 #[tauri::command]
-fn play_tracks(state: State<AppState>, ids: Vec<i64>, start: Option<usize>, shuffle: Option<bool>) -> Res<()> {
+async fn play_tracks(state: State<'_, AppState>, ids: Vec<i64>, start: Option<usize>, shuffle: Option<bool>) -> Res<()> {
     let tracks = load_tracks(&state, &ids)?;
     if let Some(s) = shuffle {
         state.player.send(Command::Shuffle(s));
@@ -468,7 +474,7 @@ fn play_tracks(state: State<AppState>, ids: Vec<i64>, start: Option<usize>, shuf
 }
 
 #[tauri::command]
-fn enqueue(state: State<AppState>, ids: Vec<i64>, next: bool) -> Res<()> {
+async fn enqueue(state: State<'_, AppState>, ids: Vec<i64>, next: bool) -> Res<()> {
     let tracks = load_tracks(&state, &ids)?;
     state.player.send(Command::Enqueue { tracks, next });
     Ok(())
@@ -528,7 +534,7 @@ async fn yt_artist(state: State<'_, AppState>, browse_id: String) -> Res<YtArtis
 }
 
 #[tauri::command]
-fn yt_download(state: State<AppState>, tracks: Vec<YtTrack>, album_artist: String) -> Res<usize> {
+async fn yt_download(state: State<'_, AppState>, tracks: Vec<YtTrack>, album_artist: String) -> Res<usize> {
     state.downloader.enqueue(tracks, &album_artist).map_err(|e| format!("{e:#}"))
 }
 
@@ -542,7 +548,7 @@ async fn yt_download_album(state: State<'_, AppState>, browse_id: String) -> Res
 }
 
 #[tauri::command]
-fn library_youtube_ids(state: State<AppState>) -> Res<Vec<String>> {
+async fn library_youtube_ids(state: State<'_, AppState>) -> Res<Vec<String>> {
     state.library.lock().youtube_ids().map_err(err)
 }
 
@@ -552,7 +558,7 @@ fn yt_downloads(state: State<AppState>) -> Vec<DlItem> {
 }
 
 #[tauri::command]
-fn yt_retry_failed(state: State<AppState>) -> Res<usize> {
+async fn yt_retry_failed(state: State<'_, AppState>) -> Res<usize> {
     state.downloader.retry_failed().map_err(|e| format!("{e:#}"))
 }
 
@@ -567,7 +573,7 @@ fn yt_settings(state: State<AppState>) -> YtSettings {
 }
 
 #[tauri::command]
-fn set_yt_settings(state: State<AppState>, settings: YtSettings) -> Res<()> {
+async fn set_yt_settings(state: State<'_, AppState>, settings: YtSettings) -> Res<()> {
     let json = serde_json::to_string(&settings).map_err(err)?;
     state.library.lock().set_setting(YT_KEY, &json).map_err(err)
 }
@@ -659,7 +665,7 @@ fn radio_play_stream(state: State<AppState>, url: String, title: String, subtitl
 
 /// Plays archived episodes in order, starting at `start`.
 #[tauri::command]
-fn radio_play_episodes(state: State<AppState>, episodes: Vec<nts::Episode>, start: usize, show_name: String) -> Res<()> {
+async fn radio_play_episodes(state: State<'_, AppState>, episodes: Vec<nts::Episode>, start: usize, show_name: String) -> Res<()> {
     let playable: Vec<&nts::Episode> = episodes.iter().filter(|e| e.audio_url.is_some()).collect();
     let target = episodes.get(start).map(|e| e.alias.clone());
     let queue: Vec<Track> = playable
@@ -680,7 +686,7 @@ fn radio_play_episodes(state: State<AppState>, episodes: Vec<nts::Episode>, star
 
 /// Plays YouTube Music results; each track is fetched when its turn comes.
 #[tauri::command]
-fn yt_play(state: State<AppState>, tracks: Vec<YtTrack>, start: usize, album_artist: String) -> Res<()> {
+async fn yt_play(state: State<'_, AppState>, tracks: Vec<YtTrack>, start: usize, album_artist: String) -> Res<()> {
     if tracks.is_empty() {
         return Err("Nothing to play".into());
     }
@@ -837,6 +843,7 @@ pub fn run() {
             smart_playlist,
             home,
             search_library,
+            search_suggestions,
             set_favourite,
             lyrics,
             track_details,

@@ -61,6 +61,7 @@ export interface NtsShow { alias: string; name: string; description: string; ima
 export interface NtsEpisode { alias: string; showAlias: string; name: string; broadcast: string; image: string; genres: string[]; description: string; audioUrl: string | null; source: string }
 export interface NtsEpisodePage { episodes: NtsEpisode[]; total: number; offset: number }
 export interface HomeData { recentlyAdded: Album[]; recentlyPlayed: Album[]; recentTracks: Track[] }
+export interface Suggestion { kind: 'artist' | 'album' | 'track'; text: string; detail: string; id: string }
 export interface LibrarySearch { albums: Album[]; artists: ArtistSummary[]; tracks: Track[] }
 
 export const joinArtists = (a: YtArtist[]) => a.map((x) => x.name).join(', ');
@@ -80,6 +81,7 @@ export const api = {
   artists: () => invoke<ArtistSummary[]>('artists'),
   artist: (name: string) => invoke<{ artist: ArtistSummary; albums: Album[]; appearsOn: Album[]; topTracks: Track[] }>('artist', { name }),
   home: () => invoke<HomeData>('home'),
+  searchSuggestions: (query: string) => invoke<Suggestion[]>('search_suggestions', { query }),
   searchLibrary: (query: string) => invoke<LibrarySearch>('search_library', { query }),
   ytHome: (refresh = false) => invoke<YtHome>('yt_home', { refresh }),
   ntsLive: () => invoke<NtsChannel[]>('nts_live'),

@@ -141,6 +141,23 @@ fn format_name(ft: &FileType, path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_uppercase()).unwrap_or_default()
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+    /// "artist", "album" or "track".
+    pub kind: String,
+    pub text: String,
+    pub detail: String,
+    /// Artist name, album id or track id.
+    pub id: String,
+}
+
+/// `%word%` for LIKE, with LIKE's own wildcards escaped.
+fn like_pattern(word: &str) -> String {
+    let esc = word.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+    format!("%{esc}%")
+}
+
 /// Whether an artist credit ("A feat. B", "A, B & C") includes `name`
 /// (case-insensitive). The whole credit always counts, so "Harbor & Ash" matches itself.
 pub fn credits(credit: &str, name: &str) -> bool {
@@ -762,31 +779,83 @@ impl Library {
         self.query_tracks("WHERE last_played IS NOT NULL ORDER BY last_played DESC LIMIT ?1", [limit as i64])
     }
 
-    /// Library matches for the unified search: albums, artists and tracks.
+    /// Library matches for a submitted search: albums, artists and tracks.
+    /// Every word must appear (in any field); filtering happens in SQL.
     pub fn search(&self, query: &str, limit: usize) -> Result<(Vec<Album>, Vec<ArtistSummary>, Vec<Track>)> {
         let q = query.trim().to_lowercase();
-        if q.is_empty() {
+        let words: Vec<String> = q.split_whitespace().map(like_pattern).collect();
+        if words.is_empty() {
             return Ok((vec![], vec![], vec![]));
         }
-        let words: Vec<&str> = q.split_whitespace().collect();
-        let hit = |hay: &str| {
-            let h = hay.to_lowercase();
-            words.iter().all(|w| h.contains(w))
+        let all_words = |expr: &str| words.iter().enumerate().map(|(i, _)| format!("LOWER({expr}) LIKE ?{} ESCAPE '\\'", i + 1)).collect::<Vec<_>>().join(" AND ");
+        let params = rusqlite::params_from_iter(words.iter());
+
+        let album_ids: HashSet<String> = {
+            let sql = format!("SELECT DISTINCT album_id FROM tracks WHERE {} LIMIT 200", all_words("album || ' ' || album_artist"));
+            let mut stmt = self.conn.prepare(&sql)?;
+            let rows = stmt.query_map(params.clone(), |r| r.get(0))?;
+            rows.filter_map(|r| r.ok()).collect()
         };
-        let mut albums: Vec<Album> = self.albums()?.into_iter().filter(|a| hit(&format!("{} {}", a.title, a.artist))).collect();
-        albums.sort_by_key(|a| !a.title.to_lowercase().starts_with(&q));
+        let mut albums: Vec<Album> = if album_ids.is_empty() { vec![] } else { self.albums()?.into_iter().filter(|a| album_ids.contains(&a.id)).collect() };
+        albums.sort_by_key(|a| (!a.title.to_lowercase().starts_with(&q), a.title.to_lowercase()));
         albums.truncate(limit);
-        let mut artists: Vec<ArtistSummary> = self.artists()?.into_iter().filter(|a| hit(&a.name)).collect();
-        artists.sort_by_key(|a| !a.name.to_lowercase().starts_with(&q));
+
+        let names: HashSet<String> = {
+            let sql = format!("SELECT DISTINCT LOWER(album_artist) FROM tracks WHERE {} LIMIT 100", all_words("album_artist"));
+            let mut stmt = self.conn.prepare(&sql)?;
+            let rows = stmt.query_map(params.clone(), |r| r.get(0))?;
+            rows.filter_map(|r| r.ok()).collect()
+        };
+        let mut artists: Vec<ArtistSummary> = if names.is_empty() { vec![] } else { self.artists()?.into_iter().filter(|a| names.contains(&a.name.to_lowercase())).collect() };
+        artists.sort_by_key(|a| (!a.name.to_lowercase().starts_with(&q), a.name.to_lowercase()));
         artists.truncate(limit);
-        let mut tracks: Vec<Track> = self
-            .query_tracks(&format!("ORDER BY {TRACK_ORDER}"), [])?
-            .into_iter()
-            .filter(|t| hit(&format!("{} {} {}", t.title, t.artist, t.album)))
-            .collect();
-        tracks.sort_by_key(|t| (!t.title.to_lowercase().starts_with(&q), std::cmp::Reverse(t.play_count)));
-        tracks.truncate(limit * 3);
+
+        let mut tracks = self.query_tracks(
+            &format!("WHERE {} ORDER BY play_count DESC, {TRACK_ORDER} LIMIT {}", all_words("title || ' ' || artist || ' ' || album"), limit * 3),
+            params,
+        )?;
+        tracks.sort_by_key(|t| !t.title.to_lowercase().starts_with(&q));
         Ok((albums, artists, tracks))
+    }
+
+    /// Text-only suggestions while typing: a few artists, albums and songs
+    /// whose names start with (or contain) what's typed. Cheap on purpose.
+    pub fn suggest(&self, query: &str, limit: usize) -> Result<Vec<Suggestion>> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Ok(vec![]);
+        }
+        let pat = like_pattern(&q);
+        let mut out = vec![];
+        let mut artist_stmt = self.conn.prepare(
+            "SELECT MIN(album_artist) FROM tracks WHERE LOWER(album_artist) LIKE ?1 ESCAPE '\\'
+             GROUP BY LOWER(album_artist) ORDER BY LOWER(album_artist) LIKE ?2 ESCAPE '\\' DESC, SUM(play_count) DESC LIMIT ?3",
+        )?;
+        let prefix = format!("{}%", pat.trim_start_matches('%').trim_end_matches('%'));
+        for name in artist_stmt.query_map(params![pat, prefix, limit as i64], |r| r.get::<_, String>(0))?.flatten() {
+            out.push(Suggestion { kind: "artist".into(), text: name.clone(), detail: "Artist".into(), id: name });
+        }
+        let mut album_stmt = self.conn.prepare(
+            "SELECT album_id, MIN(album), MIN(album_artist) FROM tracks WHERE LOWER(album) LIKE ?1 ESCAPE '\\'
+             GROUP BY album_id ORDER BY MIN(LOWER(album)) LIKE ?2 ESCAPE '\\' DESC, SUM(play_count) DESC LIMIT ?3",
+        )?;
+        for (id, title, artist) in album_stmt
+            .query_map(params![pat, prefix, limit as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
+            .flatten()
+        {
+            out.push(Suggestion { kind: "album".into(), text: title, detail: format!("Album · {artist}"), id });
+        }
+        let mut track_stmt = self.conn.prepare(
+            "SELECT id, title, artist FROM tracks WHERE LOWER(title) LIKE ?1 ESCAPE '\\'
+             ORDER BY LOWER(title) LIKE ?2 ESCAPE '\\' DESC, play_count DESC LIMIT ?3",
+        )?;
+        for (id, title, artist) in track_stmt
+            .query_map(params![pat, prefix, limit as i64], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
+            .flatten()
+        {
+            out.push(Suggestion { kind: "track".into(), text: title, detail: format!("Song · {artist}"), id: id.to_string() });
+        }
+        Ok(out)
     }
 
     pub fn smart(&self, kind: SmartKind) -> Result<Vec<Track>> {
@@ -949,6 +1018,12 @@ mod tests {
         let (albums, _, tracks) = lib.search(&first_track.title, 5).unwrap();
         assert!(tracks.iter().any(|t| t.id == first_track.id));
         assert!(albums.len() <= 5);
+        let word = first_track.album.split_whitespace().next().unwrap().to_lowercase();
+        let (albums, _, _) = lib.search(&word, 5).unwrap();
+        assert!(albums.iter().any(|a| a.id == first_track.album_id), "album found by a word of its title");
+        let sug = lib.suggest(&first_track.album_artist[..3], 4).unwrap();
+        assert!(sug.iter().any(|s| s.kind == "artist" && s.text == first_track.album_artist));
+        assert!(lib.suggest("%", 4).unwrap().is_empty(), "wildcards are literal");
         let pl = lib.create_playlist("Road trip", &[first_track.id]).unwrap();
         let second_id = lib.all_tracks().unwrap()[1].id;
         lib.add_to_playlist(pl, &[second_id, first_track.id]).unwrap();

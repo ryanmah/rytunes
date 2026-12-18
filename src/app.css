@@ -35,7 +35,7 @@
   --track-inactive: #2a2a2f;
   --pad-x: 44px;
   /* Menus and dialogs float over content, so they stay denser and blur what's behind. */
-  --bg-popover: rgba(28, 28, 32, 0.9);
+  --bg-popover: rgba(24, 24, 28, 0.97);
   --blur: blur(28px) saturate(1.4);
 
   font-family: Inter, 'Segoe UI', system-ui, sans-serif;
