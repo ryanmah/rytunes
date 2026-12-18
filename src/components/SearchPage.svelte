@@ -1,6 +1,9 @@
 <script lang="ts">
-  import { RotateCw, Download, Radio, Podcast, Play, Plus, Check, X } from 'lucide-svelte';
-  import { api, joinArtists, type LibrarySearch, type YtAlbum, type NtsSearch, type PodcastResult, type Podcast as Pod } from '../lib/api';
+  import { RotateCw, Download, Radio, Podcast, Plus, Check, X } from 'lucide-svelte';
+  import StationCard from './StationCard.svelte';
+  import AddonSections from './AddonSections.svelte';
+  import { addonIcon, addonIconUrl } from '../lib/addonIcons';
+  import { api, joinArtists, type LibrarySearch, type YtAlbum, type Station, type AddonPage, type PodcastResult, type Podcast as Pod } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { downloadAlbum, ytAlbumMenu } from '../lib/menus';
   import Cover from './Cover.svelte';
@@ -30,19 +33,21 @@
   }
   $effect(() => { q; ytError = null; loadYt(); });
 
-  // Radio and podcast results: only when asked for, kept per query.
-  let show = $state<{ radio: boolean; podcasts: boolean }>({ radio: false, podcasts: false });
-  let radio = $state<Record<string, NtsSearch | string>>({});
+  // Radio, podcast and addon results: only when asked for, kept per query.
+  let show = $state<{ radio: boolean; podcasts: boolean; addons: string[] }>({ radio: false, podcasts: false, addons: [] });
+  let radio = $state<Record<string, Station[] | string>>({});
   let pods = $state<Record<string, PodcastResult[] | string>>({});
+  let addonRes = $state<Record<string, AddonPage | string>>({});
   let subs = $state<Pod[]>([]);
   let adding = $state<Set<string>>(new Set());
-  $effect(() => { q; show = { radio: false, podcasts: false }; });
+  $effect(() => { q; show = { radio: false, podcasts: false, addons: [] }; });
+  const searchable = $derived(app.addons.filter((a) => a.enabled && a.manifest.capabilities.includes('search')));
   async function searchRadio() {
     show.radio = !show.radio;
     const query = q;
     if (!show.radio || (radio[query] && typeof radio[query] !== 'string')) return;
     delete radio[query];
-    try { radio[query] = await api.ntsSearch(query); } catch (e) { radio[query] = String(e); }
+    try { radio[query] = await api.radioSearch(query); } catch (e) { radio[query] = String(e); }
   }
   async function searchPodcasts() {
     show.podcasts = !show.podcasts;
@@ -51,6 +56,14 @@
     delete pods[query];
     api.podcasts().then((p) => (subs = p));
     try { pods[query] = await api.podcastSearch(query); } catch (e) { pods[query] = String(e); }
+  }
+  async function searchAddon(id: string) {
+    const on = !show.addons.includes(id);
+    show.addons = on ? [...show.addons, id] : show.addons.filter((x) => x !== id);
+    const key = `${id}\u0000${q}`;
+    if (!on || (addonRes[key] && typeof addonRes[key] !== 'string')) return;
+    delete addonRes[key];
+    try { addonRes[key] = await api.addonPage(id, 'search', q); } catch (e) { addonRes[key] = String(e); }
   }
   const subscribed = (feed: string) => subs.find((p) => p.feedUrl === feed);
   async function subscribe(feed: string) {
@@ -61,7 +74,6 @@
   }
   const radioRes = $derived(radio[q]);
   const podRes = $derived(pods[q]);
-  const day = (d: string) => { const t = new Date(/^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d}T12:00` : d); return isNaN(+t) ? d : t.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
 
   const yt = $derived(app.ytResults[q]);
   const libEmpty = $derived(!!lib && !lib.albums.length && !lib.artists.length && !lib.tracks.length);
@@ -75,50 +87,46 @@
     <div class="also">
       <button class="pill" class:selected={show.radio} onclick={searchRadio}><Radio size={14} /> Search radio</button>
       <button class="pill" class:selected={show.podcasts} onclick={searchPodcasts}><Podcast size={14} /> Search podcasts</button>
+      {#each searchable as a (a.manifest.id)}
+        {@const Icon = addonIcon(a.manifest.icon)}
+        {@const url = addonIconUrl(a.manifest.icon)}
+        <button class="pill" class:selected={show.addons.includes(a.manifest.id)} onclick={() => searchAddon(a.manifest.id)}>
+          {#if url}<img class="pico" src={url} alt="" />{:else if Icon}<Icon size={14} />{/if} Search {a.manifest.name}
+        </button>
+      {/each}
     </div>
   </div>
 
   {#if show.radio}
     <section>
-      <div class="sechead"><h2>NTS Radio</h2><button class="icon-btn" title="Hide" onclick={() => (show.radio = false)}><X size={16} /></button></div>
+      <div class="sechead"><h2>Radio stations</h2><button class="icon-btn" title="Hide" onclick={() => (show.radio = false)}><X size={16} /></button></div>
       {#if !radioRes}
-        <p class="muted">Searching NTS…</p>
+        <p class="muted">Searching radio stations…</p>
       {:else if typeof radioRes === 'string'}
         <div class="error"><p>{radioRes}</p><button class="pill" onclick={() => { show.radio = false; searchRadio(); }}><RotateCw size={14} /> Retry</button></div>
+      {:else if !radioRes.length}
+        <p class="muted">No stations match.</p>
       {:else}
-        {#if radioRes.shows.length}
-          <h3>Shows</h3>
-          <div class="grid">
-            {#each radioRes.shows as s (s.alias)}
-              <button class="card" onclick={() => app.navigate({ page: 'ntsShow', alias: s.alias })}>
-                <Cover url={s.image} />
-                <div class="t">{s.name}</div>
-                <div class="m">{[s.location, s.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · ')}</div>
-              </button>
-            {/each}
-          </div>
-        {/if}
-        {#if radioRes.episodes.length}
-          {@const eps = radioRes.episodes}
-          <h3>Episodes</h3>
-          <div class="eps">
-            {#each eps as e, i (e.showAlias + e.alias)}
-              <div class="ep" class:off={!e.audioUrl}>
-                <button class="eimg" disabled={!e.audioUrl} title={e.audioUrl ? 'Play' : 'No audio for this episode'} onclick={() => api.radioPlayEpisodes(eps, i, e.name)}>
-                  <Cover url={e.image} radius={6} />{#if e.audioUrl}<span class="ov"><Play size={16} fill="#fff" /></span>{/if}
-                </button>
-                <div class="etext">
-                  <button class="et" onclick={() => app.navigate({ page: 'ntsShow', alias: e.showAlias })}>{e.name}</button>
-                  <div class="m">{[day(e.broadcast), e.genres.slice(0, 3).join(', ')].filter(Boolean).join(' · ')}</div>
-                </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-        {#if !radioRes.shows.length && !radioRes.episodes.length}<p class="muted">Nothing on NTS matches.</p>{/if}
+        <div class="eps">{#each radioRes.slice(0, 24) as s (s.uuid)}<StationCard station={s} />{/each}</div>
       {/if}
     </section>
   {/if}
+
+  {#each searchable.filter((a) => show.addons.includes(a.manifest.id)) as a (a.manifest.id)}
+    {@const res = addonRes[`${a.manifest.id}\u0000${q}`]}
+    <section>
+      <div class="sechead"><h2>{a.manifest.name}</h2><button class="icon-btn" title="Hide" onclick={() => searchAddon(a.manifest.id)}><X size={16} /></button></div>
+      {#if !res}
+        <p class="muted">Searching {a.manifest.name}…</p>
+      {:else if typeof res === 'string'}
+        <div class="error"><p>{res}</p><button class="pill" onclick={() => { searchAddon(a.manifest.id); searchAddon(a.manifest.id); }}><RotateCw size={14} /> Retry</button></div>
+      {:else if !res.sections.length}
+        <p class="muted">Nothing on {a.manifest.name} matches.</p>
+      {:else}
+        <div class="addonres"><AddonSections addon={a} bind:sections={res.sections} /></div>
+      {/if}
+    </section>
+  {/each}
 
   {#if show.podcasts}
     <section>
@@ -230,19 +238,16 @@
   .titlerow h1 { margin-bottom: 14px; }
   .also { display: flex; gap: 8px; margin-bottom: 8px; }
   .sechead .icon-btn { width: 30px; height: 30px; }
+  .pico { width: 14px; height: 14px; border-radius: 3px; }
+  .addonres :global(section:first-child) { margin-top: 0; }
+  .addonres :global(h2) { font-size: 16px; }
   .eps { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
-  .ep, .pod { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 10px; background: var(--bg-card); min-width: 0; }
-  .ep.off { opacity: 0.55; }
-  .eimg { width: 56px; flex-shrink: 0; position: relative; }
+  .pod { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 10px; background: var(--bg-card); min-width: 0; }
   .pimg { width: 64px; flex-shrink: 0; }
-  .ov { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.5); border-radius: 6px; }
-  .eimg:hover .ov { display: flex; }
   .etext { flex: 1; min-width: 0; }
   .et { display: block; max-width: 100%; text-align: left; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  button.et:hover { text-decoration: underline; }
   .etext .m { font-size: 12px; color: var(--text-tertiary); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pods { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 10px; }
-  button.card { text-align: left; display: block; }
   section { margin-bottom: 40px; }
   .sechead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 10px; }
   h2 { font-size: 22px; font-weight: 800; margin: 0; }

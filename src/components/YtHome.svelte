@@ -4,6 +4,7 @@
   import { app } from '../lib/app.svelte';
   import { downloadAlbum, ytAlbumMenu } from '../lib/menus';
   import Cover from './Cover.svelte';
+  import YtLibrary from './YtLibrary.svelte';
 
   // Kept for the session so going back to this page doesn't rebuild it.
   let home = $state<YtHome | null>(ytHomeCache);
@@ -57,6 +58,8 @@
 </div>
 
 <p class="tip"><Search size={13} /> Search YouTube Music and your library together from the bar at the top.</p>
+
+<YtLibrary />
 
 {#if error}
   <div class="error"><p>{error}</p><button class="pill" onclick={() => load(true)}><RotateCw size={14} /> Retry</button></div>

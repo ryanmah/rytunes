@@ -5,17 +5,23 @@
   } from 'lucide-svelte';
   import { app, type Route } from '../lib/app.svelte';
   import { startRowDrag, justDragged } from '../lib/dragsort';
+  import { addonIcon, addonIconUrl } from '../lib/addonIcons';
 
-  type Item = { name: string; icon: typeof House; route: Route };
+  type Item = { name: string; icon: typeof House | null; iconUrl?: string | null; route: Route };
   type Section = { key: string; title: string | null; items: Item[] };
 
   // Defaults; the person's order (by name) and collapsed sections are kept in localStorage.
-  const defaults: Section[] = [
+  // Enabled addons join the top section, each with its own icon.
+  const defaults = (): Section[] => [
     { key: 'top', title: null, items: [
       { name: 'Home', icon: House, route: { page: 'home' } },
       { name: 'YouTube Music', icon: Compass, route: { page: 'yt' } },
       { name: 'Radio', icon: Radio, route: { page: 'radio' } },
       { name: 'Podcasts', icon: Podcast, route: { page: 'podcasts' } },
+      ...app.addons.filter((a) => a.enabled).map((a) => ({
+        name: a.manifest.name, icon: addonIcon(a.manifest.icon), iconUrl: addonIconUrl(a.manifest.icon),
+        route: { page: 'addon', id: a.manifest.id } as Route,
+      })),
     ] },
     { key: 'collection', title: 'My collection', items: [
       { name: 'Playlists', icon: ListMusic, route: { page: 'playlists' } },
@@ -33,7 +39,7 @@
   ];
 
   function load(): Section[] {
-    return defaults.map((sec) => {
+    return defaults().map((sec) => {
       let order: string[] = [];
       try { order = JSON.parse(localStorage.getItem(`sidebar.order.${sec.key}`) ?? '[]'); } catch { /* fresh */ }
       const rank = (n: string) => { const i = order.indexOf(n); return i < 0 ? 1000 + sec.items.findIndex((x) => x.name === n) : i; };
@@ -41,6 +47,7 @@
     });
   }
   let sections = $state(load());
+  $effect(() => { app.addons; sections = load(); });
   let collapsed = $state<Record<string, boolean>>(JSON.parse(localStorage.getItem('sidebar.collapsed') ?? '{}'));
   let dropAt = $state<{ key: string; gap: number } | null>(null);
   const lists: Record<string, HTMLDivElement> = {};
@@ -58,7 +65,7 @@
     localStorage.setItem('sidebar.collapsed', JSON.stringify(collapsed));
   }
   function resetOrder() {
-    for (const s of defaults) localStorage.removeItem(`sidebar.order.${s.key}`);
+    for (const s of defaults()) localStorage.removeItem(`sidebar.order.${s.key}`);
     sections = load();
   }
 
@@ -68,8 +75,8 @@
     if (r.page === 'artists') return cur.page === 'artists' || cur.page === 'artist';
     if (r.page === 'placeholder') return cur.page === 'placeholder' && cur.name === r.name;
     if (r.page === 'smart') return cur.page === 'smart' && cur.kind === r.kind;
-    if (r.page === 'yt') return cur.page === 'yt' || cur.page === 'ytAlbum' || cur.page === 'ytArtist';
-    if (r.page === 'radio') return cur.page === 'radio' || cur.page === 'ntsShow';
+    if (r.page === 'yt') return cur.page === 'yt' || cur.page === 'ytAlbum' || cur.page === 'ytArtist' || cur.page === 'ytPlaylist';
+    if (r.page === 'addon') return cur.page === 'addon' && cur.id === r.id;
     if (r.page === 'podcasts') return cur.page === 'podcasts' || cur.page === 'podcast';
     return cur.page === r.page;
   }
@@ -82,7 +89,7 @@
           title={app.sidebarCollapsed ? it.name : undefined}
           onpointerdown={(e) => sec && startRowDrag(e, i, lists[sec.key], (g) => (dropAt = g === null ? null : { key: sec.key, gap: g }), (f, t) => move(sec.key, f, t))}
           onclick={() => !justDragged() && app.navigate(it.route)}>
-    <it.icon size={20} strokeWidth={1.75} />
+    {#if it.iconUrl}<img class="aicon" src={it.iconUrl} alt="" width="20" height="20" />{:else if it.icon}<it.icon size={20} strokeWidth={1.75} />{/if}
     <span class="label">{it.name}</span>
     {#if it.route.page === 'yt' && app.activeDownloads}<span class="count" title="Downloading">{app.activeDownloads}</span>{/if}
     {#if it.route.page === 'devices' && app.syncing}<span class="count" title="Syncing">↻</span>{/if}
@@ -119,6 +126,7 @@
 </nav>
 
 <style>
+  .aicon { border-radius: 5px; object-fit: cover; flex-shrink: 0; }
   nav {
     width: 240px; background: var(--bg-sidebar); padding: 18px 12px; display: flex; flex-direction: column;
     transition: width 0.18s ease; overflow: hidden; flex-shrink: 0;

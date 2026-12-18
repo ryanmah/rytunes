@@ -665,3 +665,241 @@ mod tests {
         assert_eq!(best_thumbnail(&t, 544), "https://lh3.googleusercontent.com/abc=w544-h544-l90-rj");
     }
 }
+
+// ---- Signed-in library: playlists, liked music, account ----
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct YtPlaylistCard {
+    /// "VL…" browse id.
+    pub browse_id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub thumbnail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct YtAccount {
+    pub name: String,
+    pub handle: String,
+    pub photo: String,
+}
+
+/// Playlist cards on the library page (skipping "New playlist" and similar).
+pub fn parse_playlist_cards(resp: &Value) -> Vec<YtPlaylistCard> {
+    let mut items = vec![];
+    collect_two_row(resp, &mut items);
+    let mut out: Vec<YtPlaylistCard> = vec![];
+    for it in items {
+        let id = two_row_id(&it);
+        if !id.starts_with("VL") || out.iter().any(|p| p.browse_id == id) {
+            continue;
+        }
+        let sub: Vec<String> = arr(nav!(&it, "subtitle", "runs")).iter().map(|r| s(r.get("text"))).collect();
+        out.push(YtPlaylistCard {
+            browse_id: id,
+            title: s(nav!(&it, "title", "runs", 0, "text")),
+            subtitle: sub.concat().trim().to_string(),
+            thumbnail: thumb(&it),
+        });
+    }
+    out
+}
+
+/// Every `musicResponsiveListItemRenderer` under `v`, in order.
+fn collect_rows(v: &Value, out: &mut Vec<Value>) {
+    match v {
+        Value::Object(m) => {
+            if let Some(item) = m.get("musicResponsiveListItemRenderer") {
+                out.push(item.clone());
+                return;
+            }
+            m.values().for_each(|c| collect_rows(c, out));
+        }
+        Value::Array(a) => a.iter().for_each(|c| collect_rows(c, out)),
+        _ => {}
+    }
+}
+
+/// The token for the next page of a long list, in either of the shapes
+/// YouTube uses (`continuationCommand` or the older `nextContinuationData`).
+pub fn continuation_token(v: &Value) -> Option<String> {
+    match v {
+        Value::Object(m) => {
+            if let Some(t) = nav!(v, "continuationItemRenderer", "continuationEndpoint", "continuationCommand", "token").and_then(|t| t.as_str()) {
+                return Some(t.to_string());
+            }
+            if let Some(t) = nav!(v, "nextContinuationData", "continuation").and_then(|t| t.as_str()) {
+                return Some(t.to_string());
+            }
+            m.values().find_map(continuation_token)
+        }
+        Value::Array(a) => a.iter().find_map(continuation_token),
+        _ => None,
+    }
+}
+
+/// A song row in a playlist: title, artists, album (with its id), duration.
+fn playlist_row(item: &Value, fallback_thumb: &str) -> Option<YtTrack> {
+    let vid = video_id(item);
+    if vid.is_empty() || greyed_out(item) {
+        return None;
+    }
+    let artists = parse_artist_runs(&flex_runs(item, 1));
+    let album_run = flex_runs(item, 2).into_iter().next();
+    let (album, album_id) = album_run
+        .map(|r| (s(r.get("text")), browse_id(&r)))
+        .filter(|(_, id)| id.starts_with("MPRE"))
+        .unwrap_or_default();
+    let mut dur = s(nav!(item, "fixedColumns", 0, "musicResponsiveListItemFixedColumnRenderer", "text", "runs", 0, "text"));
+    if dur.is_empty() {
+        dur = s(nav!(item, "fixedColumns", 0, "musicResponsiveListItemFixedColumnRenderer", "text", "simpleText"));
+    }
+    let t = thumb(item);
+    Some(YtTrack {
+        video_id: vid,
+        title: flex_text(item, 0),
+        artists,
+        album,
+        album_id,
+        duration_sec: parse_duration(&dur),
+        year: None,
+        track_no: None,
+        thumbnail: if t.is_empty() { fallback_thumb.to_string() } else { t },
+        available: true,
+    })
+}
+
+/// A playlist page (including Liked Music, "VLLM"): header plus first rows.
+pub fn parse_playlist_page(resp: &Value, browse_id_: &str) -> (YtAlbum, Option<String>) {
+    let empty = Value::Null;
+    let mut headers = vec![];
+    find_key(resp, "musicResponsiveHeaderRenderer", &mut headers);
+    if headers.is_empty() {
+        find_key(resp, "musicDetailHeaderRenderer", &mut headers);
+    }
+    let header = headers.first().unwrap_or(&empty);
+    let mut pl = YtAlbum {
+        browse_id: browse_id_.to_string(),
+        title: s(nav!(header, "title", "runs", 0, "text")),
+        kind: "Playlist".into(),
+        artists: parse_artist_runs(&arr(nav!(header, "straplineTextOne", "runs"))),
+        thumbnail: thumb(header),
+        ..Default::default()
+    };
+    if pl.title.is_empty() && browse_id_ == "VLLM" {
+        pl.title = "Liked music".into();
+    }
+    let scope = nav!(resp, "contents", "twoColumnBrowseResultsRenderer", "secondaryContents").unwrap_or(resp);
+    let mut rows = vec![];
+    collect_rows(scope, &mut rows);
+    pl.tracks = rows.iter().filter_map(|r| playlist_row(r, &pl.thumbnail)).collect();
+    (pl, continuation_token(scope))
+}
+
+/// The next page of rows after a continuation request.
+pub fn parse_playlist_continuation(resp: &Value) -> (Vec<YtTrack>, Option<String>) {
+    let mut rows = vec![];
+    collect_rows(resp, &mut rows);
+    (rows.iter().filter_map(|r| playlist_row(r, "")).collect(), continuation_token(resp))
+}
+
+/// Name, handle and photo from `account/account_menu`.
+pub fn parse_account(resp: &Value) -> YtAccount {
+    let mut found = vec![];
+    find_key(resp, "activeAccountHeaderRenderer", &mut found);
+    let Some(h) = found.first() else { return YtAccount::default() };
+    YtAccount {
+        name: s(nav!(h, "accountName", "runs", 0, "text")),
+        handle: s(nav!(h, "channelHandle", "runs", 0, "text")),
+        photo: arr(nav!(h, "accountPhoto", "thumbnails")).last().map(|t| s(t.get("url"))).unwrap_or_default(),
+    }
+}
+
+fn find_key(v: &Value, key: &str, out: &mut Vec<Value>) {
+    match v {
+        Value::Object(m) => {
+            if let Some(x) = m.get(key) {
+                out.push(x.clone());
+            }
+            m.values().for_each(|c| find_key(c, key, out));
+        }
+        Value::Array(a) => a.iter().for_each(|c| find_key(c, key, out)),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod library_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn text(t: &str) -> Value {
+        json!({ "runs": [{ "text": t }] })
+    }
+    fn row(vid: &str, title: &str, artist: (&str, &str), album: (&str, &str), dur: &str) -> Value {
+        json!({ "musicResponsiveListItemRenderer": {
+            "playlistItemData": { "videoId": vid },
+            "flexColumns": [
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": title, "navigationEndpoint": { "watchEndpoint": { "videoId": vid } } }] } } },
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": artist.0, "navigationEndpoint": { "browseEndpoint": { "browseId": artist.1 } } }] } } },
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": album.0, "navigationEndpoint": { "browseEndpoint": { "browseId": album.1 } } }] } } }
+            ],
+            "fixedColumns": [{ "musicResponsiveListItemFixedColumnRenderer": { "text": text(dur) } }]
+        } })
+    }
+
+    #[test]
+    fn library_playlists() {
+        let resp = json!({ "contents": { "singleColumnBrowseResultsRenderer": { "tabs": [{ "tabRenderer": { "content": { "sectionListRenderer": { "contents": [{ "gridRenderer": { "items": [
+            { "musicTwoRowItemRenderer": { "title": text("New playlist"), "navigationEndpoint": { "createPlaylistEndpoint": {} } } },
+            { "musicTwoRowItemRenderer": { "title": text("Liked music"), "subtitle": { "runs": [{ "text": "Auto playlist" }] },
+              "navigationEndpoint": { "browseEndpoint": { "browseId": "VLLM" } } } },
+            { "musicTwoRowItemRenderer": { "title": text("Road trip"), "subtitle": { "runs": [{ "text": "Ryan" }, { "text": " • " }, { "text": "42 songs" }] },
+              "navigationEndpoint": { "browseEndpoint": { "browseId": "VLPLabc" } } } }
+        ] } }] } } } }] } } });
+        let p = parse_playlist_cards(&resp);
+        assert_eq!(p.iter().map(|x| x.browse_id.as_str()).collect::<Vec<_>>(), vec!["VLLM", "VLPLabc"]);
+        assert_eq!(p[1].subtitle, "Ryan • 42 songs");
+    }
+
+    #[test]
+    fn playlist_page_and_continuation() {
+        let resp = json!({ "contents": { "twoColumnBrowseResultsRenderer": {
+            "tabs": [{ "tabRenderer": { "content": { "sectionListRenderer": { "contents": [{ "musicResponsiveHeaderRenderer": {
+                "title": text("Road trip"), "straplineTextOne": { "runs": [{ "text": "Ryan", "navigationEndpoint": { "browseEndpoint": { "browseId": "UCme" } } }] } } }] } } } }],
+            "secondaryContents": { "sectionListRenderer": { "contents": [{ "musicPlaylistShelfRenderer": { "contents": [
+                row("v1", "Digital Love", ("Daft Punk", "UCdp"), ("Discovery", "MPREdisc"), "4:58"),
+                row("v2", "Midnight City", ("M83", "UCm83"), ("Hurry Up", "MPREhurry"), "4:03"),
+                { "continuationItemRenderer": { "continuationEndpoint": { "continuationCommand": { "token": "TOKEN1" } } } }
+            ] } }] } }
+        } } });
+        let (pl, next) = parse_playlist_page(&resp, "VLPLabc");
+        assert_eq!(pl.title, "Road trip");
+        assert_eq!(pl.tracks.len(), 2);
+        assert_eq!((pl.tracks[0].album.as_str(), pl.tracks[0].album_id.as_str()), ("Discovery", "MPREdisc"));
+        assert_eq!(pl.tracks[1].artists[0].name, "M83");
+        assert_eq!(pl.tracks[0].duration_sec, 298);
+        assert_eq!(next.as_deref(), Some("TOKEN1"));
+
+        let more = json!({ "onResponseReceivedActions": [{ "appendContinuationItemsAction": { "continuationItems": [
+            row("v3", "Kids", ("MGMT", "UCmgmt"), ("Oracular", "MPREor"), "5:02")
+        ] } }] });
+        let (tracks, next) = parse_playlist_continuation(&more);
+        assert_eq!(tracks.len(), 1);
+        assert!(next.is_none());
+
+        let liked = json!({ "contents": { "twoColumnBrowseResultsRenderer": { "secondaryContents": {} } } });
+        assert_eq!(parse_playlist_page(&liked, "VLLM").0.title, "Liked music");
+    }
+
+    #[test]
+    fn account_menu() {
+        let resp = json!({ "actions": [{ "openPopupAction": { "popup": { "multiPageMenuRenderer": { "header": { "activeAccountHeaderRenderer": {
+            "accountName": text("Ryan Mah"), "channelHandle": text("@ryanmah"),
+            "accountPhoto": { "thumbnails": [{ "url": "https://a/s48" }, { "url": "https://a/s88" }] }
+        } } } } } }] });
+        assert_eq!(parse_account(&resp), YtAccount { name: "Ryan Mah".into(), handle: "@ryanmah".into(), photo: "https://a/s88".into() });
+    }
+}

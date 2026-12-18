@@ -73,7 +73,7 @@
           {#if t.album}<span class="dot">·</span>
             {#if t.albumId.startsWith('yt:')}<button class="album" onclick={() => app.navigate({ page: 'ytAlbum', id: t.albumId.slice(3) })}>{t.album}</button>
             {:else if t.albumId.startsWith('pod:')}<button class="album" onclick={() => app.navigate({ page: 'podcast', id: Number(t.albumId.slice(4)) })}>{t.album}</button>
-            {:else}<button class="album" onclick={() => app.navigate({ page: 'radio' })}>{t.album}</button>{/if}{/if}
+            {:else}<button class="album" onclick={() => app.navigate(app.sourceRoute(t))}>{t.album}</button>{/if}{/if}
         {:else}
           <button onclick={() => app.navigate({ page: 'artist', name: t.albumArtist })}>{t.artist}</button>
           <span class="dot">·</span>
@@ -116,7 +116,7 @@
           <div class="source">Lyrics from {lyrics.source === 'lrc file' ? 'the .lrc file next to the track' : "the file's tags"}{lyrics.synced ? ' · click a line to jump there' : ''}</div>
         {:else if t.format === 'Podcast'}
           <p class="none">Podcasts don't have lyrics. Your place in this episode is saved as you listen.</p>
-        {:else if t.format === 'Radio'}
+        {:else if t.format === 'Radio' || t.format === 'Episode'}
           <p class="none">Radio has no lyrics. The show's page has its episodes and links.</p>
         {:else if t.id < 0}
           <p class="none">Lyrics show up once the track is downloaded to your library and has an .lrc file or lyrics in its tags.</p>

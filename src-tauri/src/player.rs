@@ -517,7 +517,7 @@ impl Engine {
             return;
         }
         let mut path = track.path.clone();
-        if ["ytmusic:", "ytdl:", "podcast:"].iter().any(|p| path.starts_with(p)) {
+        if ["ytmusic:", "ytdl:", "podcast:", "url:"].iter().any(|p| path.starts_with(p)) {
             self.state.loading = true;
             self.publish();
             let r = (self.resolver)(&track);

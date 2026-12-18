@@ -3076,5 +3076,492 @@
     "twitterSiteHandle": "@youtubemusic"
    }
   }
+ },
+ "account": {
+  "actions": [
+   {
+    "openPopupAction": {
+     "popup": {
+      "multiPageMenuRenderer": {
+       "header": {
+        "activeAccountHeaderRenderer": {
+         "accountName": {
+          "runs": [
+           {
+            "text": "Ryan Mah"
+           }
+          ]
+         },
+         "channelHandle": {
+          "runs": [
+           {
+            "text": "@ryanmah"
+           }
+          ]
+         },
+         "accountPhoto": {
+          "thumbnails": []
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "library": {
+  "contents": {
+   "singleColumnBrowseResultsRenderer": {
+    "tabs": [
+     {
+      "tabRenderer": {
+       "content": {
+        "sectionListRenderer": {
+         "contents": [
+          {
+           "gridRenderer": {
+            "items": [
+             {
+              "musicTwoRowItemRenderer": {
+               "title": {
+                "runs": [
+                 {
+                  "text": "New playlist"
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "createPlaylistEndpoint": {}
+               }
+              }
+             },
+             {
+              "musicTwoRowItemRenderer": {
+               "title": {
+                "runs": [
+                 {
+                  "text": "Liked music"
+                 }
+                ]
+               },
+               "subtitle": {
+                "runs": [
+                 {
+                  "text": "Auto playlist"
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "VLLM"
+                }
+               }
+              }
+             },
+             {
+              "musicTwoRowItemRenderer": {
+               "title": {
+                "runs": [
+                 {
+                  "text": "Road trip"
+                 }
+                ]
+               },
+               "subtitle": {
+                "runs": [
+                 {
+                  "text": "Ryan Mah"
+                 },
+                 {
+                  "text": " \u2022 "
+                 },
+                 {
+                  "text": "42 songs"
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "VLPLfake0"
+                }
+               }
+              }
+             },
+             {
+              "musicTwoRowItemRenderer": {
+               "title": {
+                "runs": [
+                 {
+                  "text": "Late night drives"
+                 }
+                ]
+               },
+               "subtitle": {
+                "runs": [
+                 {
+                  "text": "Ryan Mah"
+                 },
+                 {
+                  "text": " \u2022 "
+                 },
+                 {
+                  "text": "18 songs"
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "VLPLfake1"
+                }
+               }
+              }
+             },
+             {
+              "musicTwoRowItemRenderer": {
+               "title": {
+                "runs": [
+                 {
+                  "text": "Gym"
+                 }
+                ]
+               },
+               "subtitle": {
+                "runs": [
+                 {
+                  "text": "Ryan Mah"
+                 },
+                 {
+                  "text": " \u2022 "
+                 },
+                 {
+                  "text": "64 songs"
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "VLPLfake2"
+                }
+               }
+              }
+             },
+             {
+              "musicTwoRowItemRenderer": {
+               "title": {
+                "runs": [
+                 {
+                  "text": "Sunday morning"
+                 }
+                ]
+               },
+               "subtitle": {
+                "runs": [
+                 {
+                  "text": "Ryan Mah"
+                 },
+                 {
+                  "text": " \u2022 "
+                 },
+                 {
+                  "text": "25 songs"
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "VLPLfake3"
+                }
+               }
+              }
+             }
+            ]
+           }
+          }
+         ]
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ "playlist": {
+  "contents": {
+   "twoColumnBrowseResultsRenderer": {
+    "tabs": [
+     {
+      "tabRenderer": {
+       "content": {
+        "sectionListRenderer": {
+         "contents": [
+          {
+           "musicResponsiveHeaderRenderer": {
+            "title": {
+             "runs": [
+              {
+               "text": "Road trip"
+              }
+             ]
+            },
+            "straplineTextOne": {
+             "runs": [
+              {
+               "text": "Ryan Mah"
+              }
+             ]
+            }
+           }
+          }
+         ]
+        }
+       }
+      }
+     }
+    ],
+    "secondaryContents": {
+     "sectionListRenderer": {
+      "contents": [
+       {
+        "musicPlaylistShelfRenderer": {
+         "contents": [
+          {
+           "musicResponsiveListItemRenderer": {
+            "playlistItemData": {
+             "videoId": "IluRBvnYMoY"
+            },
+            "flexColumns": [
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Give Life Back to Music",
+                  "navigationEndpoint": {
+                   "watchEndpoint": {
+                    "videoId": "IluRBvnYMoY"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Daft Punk",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UC_kRDKYrUlrbtrSiyu5Tflg"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Random Access Memories",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "MPREb_yG2BFcY5Vvn"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             }
+            ],
+            "fixedColumns": [
+             {
+              "musicResponsiveListItemFixedColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "4:35"
+                 }
+                ]
+               }
+              }
+             }
+            ]
+           }
+          },
+          {
+           "musicResponsiveListItemRenderer": {
+            "playlistItemData": {
+             "videoId": "5NV6Rdv1a3I"
+            },
+            "flexColumns": [
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Get Lucky",
+                  "navigationEndpoint": {
+                   "watchEndpoint": {
+                    "videoId": "5NV6Rdv1a3I"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Daft Punk",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UC_kRDKYrUlrbtrSiyu5Tflg"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Random Access Memories",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "MPREb_yG2BFcY5Vvn"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             }
+            ],
+            "fixedColumns": [
+             {
+              "musicResponsiveListItemFixedColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "6:10"
+                 }
+                ]
+               }
+              }
+             }
+            ]
+           }
+          },
+          {
+           "continuationItemRenderer": {
+            "continuationEndpoint": {
+             "continuationCommand": {
+              "token": "T1"
+             }
+            }
+           }
+          }
+         ]
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "continuation": {
+  "onResponseReceivedActions": [
+   {
+    "appendContinuationItemsAction": {
+     "continuationItems": [
+      {
+       "musicResponsiveListItemRenderer": {
+        "playlistItemData": {
+         "videoId": "sm2FlNBRXoU"
+        },
+        "flexColumns": [
+         {
+          "musicResponsiveListItemFlexColumnRenderer": {
+           "text": {
+            "runs": [
+             {
+              "text": "Midnight City",
+              "navigationEndpoint": {
+               "watchEndpoint": {
+                "videoId": "sm2FlNBRXoU"
+               }
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "musicResponsiveListItemFlexColumnRenderer": {
+           "text": {
+            "runs": [
+             {
+              "text": "M83",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UC_m83"
+               }
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "musicResponsiveListItemFlexColumnRenderer": {
+           "text": {
+            "runs": [
+             {
+              "text": "Hurry Up, We're Dreaming",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "MPREhurry"
+               }
+              }
+             }
+            ]
+           }
+          }
+         }
+        ],
+        "fixedColumns": [
+         {
+          "musicResponsiveListItemFixedColumnRenderer": {
+           "text": {
+            "runs": [
+             {
+              "text": "4:03"
+             }
+            ]
+           }
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   }
+  ]
  }
 }

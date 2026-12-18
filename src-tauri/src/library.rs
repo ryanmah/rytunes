@@ -366,6 +366,14 @@ fn migrate(conn: &Connection) -> Result<()> {
     if version < 3 {
         conn.execute_batch("PRAGMA user_version = 3;")?;
     }
+    if version < 4 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS radio_presets (uuid TEXT PRIMARY KEY, position INTEGER NOT NULL, station TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS radio_plays (uuid TEXT NOT NULL, played_at INTEGER NOT NULL, station TEXT NOT NULL);
+             CREATE INDEX IF NOT EXISTS radio_plays_at ON radio_plays (played_at);
+             PRAGMA user_version = 4;",
+        )?;
+    }
     Ok(())
 }
 
@@ -996,6 +1004,53 @@ impl Library {
             stmt.execute(params![id, e.guid, e.title, e.published, e.duration_sec as i64, e.audio_url, e.image, e.description])?;
         }
         Ok(id)
+    }
+
+    pub fn radio_presets(&self) -> Result<Vec<crate::radio::Station>> {
+        let mut stmt = self.conn.prepare("SELECT station FROM radio_presets ORDER BY position")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.filter_map(|r| r.ok()).filter_map(|j| serde_json::from_str(&j).ok()).collect())
+    }
+
+    /// Adds or removes a preset; new presets go at the end.
+    pub fn set_radio_preset(&self, station: &crate::radio::Station, on: bool) -> Result<()> {
+        if on {
+            self.conn.execute(
+                "INSERT INTO radio_presets (uuid, position, station) VALUES (?1, (SELECT COALESCE(MAX(position), 0) + 1 FROM radio_presets), ?2)
+                 ON CONFLICT(uuid) DO UPDATE SET station = excluded.station",
+                params![station.uuid, serde_json::to_string(station)?],
+            )?;
+        } else {
+            self.conn.execute("DELETE FROM radio_presets WHERE uuid = ?1", [&station.uuid])?;
+        }
+        Ok(())
+    }
+
+    pub fn order_radio_presets(&self, uuids: &[String]) -> Result<()> {
+        for (i, u) in uuids.iter().enumerate() {
+            self.conn.execute("UPDATE radio_presets SET position = ?1 WHERE uuid = ?2", params![i as i64, u])?;
+        }
+        Ok(())
+    }
+
+    pub fn record_radio_play(&self, station: &crate::radio::Station) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO radio_plays (uuid, played_at, station) VALUES (?1, ?2, ?3)",
+            params![station.uuid, now_secs(), serde_json::to_string(station)?],
+        )?;
+        // Keep the history short.
+        self.conn.execute("DELETE FROM radio_plays WHERE rowid NOT IN (SELECT rowid FROM radio_plays ORDER BY played_at DESC LIMIT 500)", [])?;
+        Ok(())
+    }
+
+    /// Recently played stations, newest first, each once.
+    pub fn recent_radio(&self, limit: usize) -> Result<Vec<crate::radio::Station>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT station FROM radio_plays p WHERE played_at = (SELECT MAX(played_at) FROM radio_plays q WHERE q.uuid = p.uuid)
+             GROUP BY uuid ORDER BY played_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit as i64], |r| r.get::<_, String>(0))?;
+        Ok(rows.filter_map(|r| r.ok()).filter_map(|j| serde_json::from_str(&j).ok()).collect())
     }
 
     pub fn podcasts(&self) -> Result<Vec<Podcast>> {

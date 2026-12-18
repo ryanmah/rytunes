@@ -1,6 +1,6 @@
 // Shared UI state: navigation, library data, the player snapshot, favourites,
 // menus/prompts and backdrop colours.
-import { api, events, type Album, type DlItem, type SyncProgress, type SyncReport, type LibraryInfo, type PlayerState, type Playlist, type SmartKind, type Track, type YtSearch } from './api';
+import { api, events, type Album, type AddonInfo, type YtAccount, type DlItem, type SyncProgress, type SyncReport, type LibraryInfo, type PlayerState, type Playlist, type SmartKind, type Track, type YtSearch } from './api';
 
 export type Route =
   | { page: 'home' }
@@ -9,7 +9,7 @@ export type Route =
   | { page: 'podcasts' }
   | { page: 'podcast'; id: number }
   | { page: 'devices' }
-  | { page: 'ntsShow'; alias: string }
+  | { page: 'addon'; id: string; browse?: string }
   | { page: 'albums' }
   | { page: 'album'; id: string }
   | { page: 'tracks' }
@@ -21,6 +21,7 @@ export type Route =
   | { page: 'yt'; q?: string; tab?: 'songs' | 'albums' | 'artists' }
   | { page: 'ytAlbum'; id: string }
   | { page: 'ytArtist'; id: string }
+  | { page: 'ytPlaylist'; id: string }
   | { page: 'settings'; section?: 'youtube' }
   | { page: 'placeholder'; name: string };
 
@@ -39,6 +40,14 @@ const WARM = { primary: '#c25a1e', secondary: '#7a1e3a' };
 
 class AppStore {
   route = $state<Route>({ page: 'home' });
+  addons = $state<AddonInfo[]>([]);
+  /** The signed-in YouTube Music account; undefined until checked. */
+  ytAccount = $state<YtAccount | null | undefined>(undefined);
+  ytAccountError = $state<string | null>(null);
+  async checkYtAccount() {
+    try { this.ytAccount = await api.ytAccount(); this.ytAccountError = null; }
+    catch (e) { this.ytAccount = null; this.ytAccountError = String(e); }
+  }
   history: Route[] = [];
   future: Route[] = [];
   canBack = $state(false);
@@ -181,6 +190,19 @@ class AppStore {
     this.version++;
   }
 
+  async loadAddons() {
+    try { this.addons = await api.addonsList(); } catch (e) { console.warn(e); }
+  }
+  /** Where a radio or addon queue entry came from. */
+  sourceRoute(t: Track): Route {
+    const m = t.albumId.match(/^addon:([^:]+):(.*)$/);
+    if (m) return m[2] ? { page: 'addon', id: m[1], browse: m[2] } : { page: 'addon', id: m[1] };
+    return { page: 'radio' };
+  }
+  addon(id: string) {
+    return this.addons.find((a) => a.manifest.id === id);
+  }
+
   async init() {
     await events.playerState((s) => {
       if (!s.loading) this.loadingPercent = null;
@@ -194,6 +216,8 @@ class AppStore {
       if (d.error) this.notify(d.error);
       else if (d.report) this.notify(d.report.cancelled ? 'Sync stopped' : `Synced: ${d.report.copied} copied, ${d.report.removed} removed`);
     });
+    this.loadAddons();
+    this.checkYtAccount();
     await events.trackPlayed(() => this.version++);
     await events.ytDownloads((items) => (this.downloads = items));
     await events.libraryChanged(() => this.refreshSoon());

@@ -57,6 +57,16 @@ export interface YtHome {
 export interface NtsSlot { title: string; start: string; end: string; showAlias: string; episodeAlias: string; image: string; genres: string[]; location: string; description: string }
 export interface NtsChannel { channel: string; streamUrl: string; now: NtsSlot; next: NtsSlot[] }
 export interface NtsMixtape { alias: string; title: string; subtitle: string; description: string; streamUrl: string; image: string }
+export interface YtAccount { name: string; handle: string; photo: string }
+export interface YtPlaylistCard { browseId: string; title: string; subtitle: string; thumbnail: string }
+export interface AddonManifest { id: string; name: string; description: string; version: string; icon: string; searchHint: string; capabilities: string[]; protocol: number; endpoint: string; builtin: boolean }
+export interface AddonInfo { manifest: AddonManifest; enabled: boolean; manifestUrl: string }
+export interface AddonItem { id: string; title: string; subtitle: string; description: string; image: string; date: string; duration: number; tags: string[]; live: boolean; play: { url: string; via: string } | null; browse: string | null }
+export interface AddonSection { title: string; layout: 'live' | 'cards' | 'rows'; items: AddonItem[]; more: string | null; moreLabel: string | null }
+export interface AddonPage { title: string; subtitle: string; description: string; image: string; sections: AddonSection[] }
+export interface Station { uuid: string; name: string; url: string; favicon: string; homepage: string; tags: string[]; country: string; countryCode: string; codec: string; bitrate: number; votes: number; clicks: number }
+export interface RadioHome { presets: Station[]; recent: Station[] }
+export interface RadioDiscover { tags: string[]; forYou: Station[]; local: Station[]; world: Station[] }
 export interface NtsShow { alias: string; name: string; description: string; image: string; genres: string[]; location: string; frequency: string }
 export interface NtsEpisode { alias: string; showAlias: string; name: string; broadcast: string; image: string; genres: string[]; description: string; audioUrl: string | null; source: string }
 export interface NtsSearch { shows: NtsShow[]; episodes: NtsEpisode[] }
@@ -111,6 +121,26 @@ export const api = {
   ntsShows: (refresh = false) => invoke<NtsShow[]>('nts_shows', { refresh }),
   ntsShow: (alias: string) => invoke<NtsShow>('nts_show', { alias }),
   ntsEpisodes: (alias: string, offset = 0) => invoke<NtsEpisodePage>('nts_episodes', { alias, offset }),
+  ytAccount: () => invoke<YtAccount | null>('yt_account'),
+  ytSignInBrowser: (browser: string) => invoke<YtAccount>('yt_sign_in_browser', { browser }),
+  ytSignInFile: (path: string) => invoke<YtAccount>('yt_sign_in_file', { path }),
+  ytSignOut: () => invoke<void>('yt_sign_out'),
+  ytLibraryPlaylists: () => invoke<YtPlaylistCard[]>('yt_library_playlists'),
+  ytPlaylist: (id: string) => invoke<YtAlbum>('yt_playlist', { id }),
+  addonsList: () => invoke<AddonInfo[]>('addons_list'),
+  addonInstall: (url: string) => invoke<AddonManifest>('addon_install', { url }),
+  addonRemove: (id: string) => invoke<void>('addon_remove', { id }),
+  addonSetEnabled: (id: string, enabled: boolean) => invoke<void>('addon_set_enabled', { id, enabled }),
+  addonPage: (id: string, kind: 'home' | 'browse' | 'search', arg = '') => invoke<AddonPage>('addon_page', { id, kind, arg }),
+  addonPlay: (addon: string, addonName: string, items: AddonItem[], start: number, context: string) => invoke<void>('addon_play', { addon, addonName, items, start, context }),
+  radioHome: () => invoke<RadioHome>('radio_home'),
+  radioDiscover: (country: string) => invoke<RadioDiscover>('radio_discover', { country }),
+  radioCategories: () => invoke<{ label: string; tag: string }[]>('radio_categories'),
+  radioSearch: (query: string) => invoke<Station[]>('radio_search', { query }),
+  radioTag: (tag: string) => invoke<Station[]>('radio_tag', { tag }),
+  radioSetPreset: (station: Station, on: boolean) => invoke<Station[]>('radio_set_preset', { station, on }),
+  radioOrderPresets: (uuids: string[]) => invoke<void>('radio_order_presets', { uuids }),
+  radioPlayStation: (station: Station) => invoke<void>('radio_play_station', { station }),
   radioPlayStream: (url: string, title: string, subtitle: string, image: string) => invoke<void>('radio_play_stream', { url, title, subtitle, image }),
   radioPlayEpisodes: (episodes: NtsEpisode[], start: number, showName: string) => invoke<void>('radio_play_episodes', { episodes, start, showName }),
   smart: (kind: SmartKind) => invoke<Track[]>('smart_playlist', { kind }),
@@ -204,9 +234,10 @@ export function fmtLong(ms: number): string {
   return h ? `${h} hr ${m} min` : `${m} min`;
 }
 
-export function quality(t: Pick<Track, 'format' | 'sampleRate'>): string {
+export function quality(t: Pick<Track, 'format' | 'sampleRate' | 'albumArtist'>): string {
   if (t.format === 'YouTube') return 'YouTube Music';
-  if (t.format === 'Radio') return 'NTS Radio';
+  if (t.format === 'Radio') return 'Live radio';
+  if (t.format === 'Episode') return t.albumArtist;
   if (t.format === 'Podcast') return 'Podcast';
   const sr = t.sampleRate ? ` · ${(t.sampleRate / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} kHz` : '';
   return `${t.format}${sr}`;

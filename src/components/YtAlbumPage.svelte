@@ -8,21 +8,27 @@
   import YtSongTable from './YtSongTable.svelte';
   import DownloadsPanel from './DownloadsPanel.svelte';
 
-  let { id }: { id: string } = $props();
+  let { id, playlist = false }: { id: string; playlist?: boolean } = $props();
   let album = $state<YtAlbum | null>(null);
   let error = $state<string | null>(null);
 
   async function load() {
     const cur = id;
     error = null; album = null;
-    try { const a = await api.ytAlbum(cur); if (cur === id) album = a; }
+    try { const a = playlist ? await api.ytPlaylist(cur) : await api.ytAlbum(cur); if (cur === id) album = a; }
     catch (e) { if (cur === id) error = String(e); }
   }
   $effect(() => { id; load(); app.resetTint(); });
 
-  const artist = $derived(album ? joinArtists(album.artists) : '');
+  // Playlist songs keep their own artists and albums.
+  const artist = $derived(album && !playlist ? joinArtists(album.artists) : '');
   const inLib = $derived(album ? album.tracks.filter((t) => app.ytInLibrary.has(t.videoId)).length : 0);
   const total = $derived(album ? album.tracks.reduce((n, t) => n + t.durationSec * 1000, 0) : 0);
+  async function downloadPlaylist(a: YtAlbum) {
+    const todo = a.tracks.filter((t) => !app.ytInLibrary.has(t.videoId));
+    try { const n = await api.ytDownload(todo, ''); app.notify(`Downloading ${n} ${n === 1 ? 'song' : 'songs'} from “${a.title}”`); }
+    catch (e) { app.notify(String(e)); }
+  }
   function shuffle() {
     if (!album) return;
     api.setShuffle(true);
@@ -35,7 +41,7 @@
     {#if error}
       <div class="error"><p>{error}</p><button class="pill" onclick={load}><RotateCw size={14} /> Retry</button></div>
     {:else if !album}
-      <p class="muted">Loading album…</p>
+      <p class="muted">Loading {playlist ? 'playlist' : 'album'}…</p>
     {:else}
       {@const a = album}
       <div class="hero">
@@ -54,15 +60,15 @@
           <div class="buttons">
             <button class="btn-primary" disabled={!a.tracks.length} onclick={() => api.ytPlay(a.tracks, 0, artist)}><Play size={16} fill="#000" /> Play</button>
             <button class="btn-secondary" disabled={!a.tracks.length} onclick={shuffle}><Shuffle size={16} /> Shuffle</button>
-            <button class="btn-secondary" disabled={!a.tracks.length || inLib === a.tracks.length} onclick={() => downloadAlbum(a.browseId, a.title)}>
-              <Download size={16} /> {inLib === a.tracks.length && inLib ? 'In library' : inLib ? 'Download the rest' : 'Download album'}
+            <button class="btn-secondary" disabled={!a.tracks.length || inLib === a.tracks.length} onclick={() => playlist ? downloadPlaylist(a) : downloadAlbum(a.browseId, a.title)}>
+              <Download size={16} /> {inLib === a.tracks.length && inLib ? 'In library' : inLib ? 'Download the rest' : playlist ? 'Download all' : 'Download album'}
             </button>
             <button class="btn-round" title="Open on music.youtube.com" onclick={() => openUrl(ytBrowseUrl(a.browseId))}><ExternalLink size={17} /></button>
           </div>
         </div>
       </div>
       {#if a.tracks.length}
-        <YtSongTable tracks={a.tracks} albumArtist={artist} showAlbum={false} numbered />
+        <YtSongTable tracks={a.tracks} albumArtist={artist} showAlbum={playlist} numbered />
       {:else}
         <p class="muted">None of this album's songs can be played here.</p>
       {/if}

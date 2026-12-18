@@ -2,11 +2,13 @@
 //! player engine, and exposes them to the web UI as commands, events and a
 //! `cover://` URI scheme for album art.
 
+mod addons;
 mod covers;
 mod library;
 mod nts;
 mod player;
 mod podcasts;
+mod radio;
 mod stream;
 mod sync;
 mod update;
@@ -42,6 +44,7 @@ struct AppState {
     sync_cancel: Arc<AtomicBool>,
     syncing: Arc<AtomicBool>,
     nts: nts::Client,
+    radio: radio::Client,
     stream_urls: Arc<UrlCache>,
     db_path: PathBuf,
     library: Mutex<Library>,
@@ -204,7 +207,27 @@ fn resolve_track(app: &AppHandle, cache: &Path, t: &Track) -> Result<Resolved, S
         }
         return stream::open(&e.audio_url, HashMap::new(), &final_path).map(Resolved::Stream);
     }
+    // Addon audio that isn't live: streamed with seeking, kept for a week.
+    if let Some(url) = t.path.strip_prefix("url:") {
+        use sha2::Digest;
+        let name = format!("{:x}", sha2::Sha256::digest(url.as_bytes()));
+        let final_path = cache.join("addon-audio").join(format!("{}.{}", &name[..20], podcasts::audio_ext(url)));
+        if final_path.is_file() {
+            return Ok(Resolved::File(final_path.to_string_lossy().into()));
+        }
+        return stream::open(url, HashMap::new(), &final_path).map(Resolved::Stream);
+    }
     resolve_youtube(app, cache, t).map(Resolved::File)
+}
+
+/// Removes cached addon audio older than a week.
+fn prune_addon_audio(cache: &std::path::Path) {
+    let week = std::time::Duration::from_secs(7 * 24 * 3600);
+    for e in std::fs::read_dir(cache.join("addon-audio")).into_iter().flatten().flatten() {
+        if e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > week) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 /// Looks up the next YouTube track's stream address in the background so it
@@ -1046,6 +1069,343 @@ fn radio_track(path: String, title: &str, subtitle: &str, image: &str, key: &str
     }
 }
 
+// ---- YouTube Music account ----
+
+fn yt_session_file(state: &AppState) -> PathBuf {
+    state.db_path.parent().map(|d| d.join("youtube-session.txt")).unwrap_or_else(|| PathBuf::from("youtube-session.txt"))
+}
+
+/// Uses the session file if it holds a signed-in session.
+fn yt_load_session(state: &AppState) -> bool {
+    let file = yt_session_file(state);
+    match youtube::account::Auth::load(&file) {
+        Some(auth) => {
+            state.yt.set_auth(Some(auth));
+            youtube::account::set_cookie_file(Some(file));
+            true
+        }
+        None => {
+            state.yt.set_auth(None);
+            youtube::account::set_cookie_file(None);
+            false
+        }
+    }
+}
+
+#[tauri::command]
+async fn yt_account(state: State<'_, AppState>) -> Res<Option<youtube::parser::YtAccount>> {
+    if !state.yt.signed_in() && !(cfg!(debug_assertions) && std::env::var_os("RYTUNES_YT_SIGNED_IN").is_some()) {
+        return Ok(None);
+    }
+    state.yt.account().await.map(Some).map_err(|e| format!("{e:#}"))
+}
+
+/// Signs in with the session from a browser (read by yt-dlp).
+#[tauri::command]
+async fn yt_sign_in_browser(state: State<'_, AppState>, browser: String) -> Res<youtube::parser::YtAccount> {
+    let settings = state.yt_settings();
+    let exe = ytdlp::find_ytdlp(Some(&settings.ytdlp_path)).ok_or("Signing in from a browser uses yt-dlp. Install it first, or import a cookies.txt file instead.")?;
+    let file = yt_session_file(&state);
+    let tmp = file.with_extension("new");
+    let _ = std::fs::remove_file(&tmp);
+    let (t, b) = (tmp.clone(), browser.clone());
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        ytdlp::command(&exe)
+            .args(["--cookies-from-browser", &b, "--cookies"])
+            .arg(&t)
+            .args(["--skip-download", "--flat-playlist", "--playlist-items", "1", "--no-warnings", "-J", "https://www.youtube.com/playlist?list=LM"])
+            .stdin(std::process::Stdio::null())
+            .output()
+    })
+    .await
+    .map_err(err)?
+    .map_err(|e| format!("Couldn't start yt-dlp: {e}"))?;
+    let session = youtube::account::Auth::load(&tmp);
+    if session.is_none() {
+        let _ = std::fs::remove_file(&tmp);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let chromium = matches!(browser.as_str(), "chrome" | "edge" | "brave" | "chromium" | "opera" | "vivaldi");
+        let hint = if cfg!(windows) && chromium {
+            " On Windows, Chrome-family browsers lock their cookies away from other apps: sign in to YouTube in Firefox and choose Firefox, or import a cookies.txt file."
+        } else {
+            " Make sure you're signed in to music.youtube.com in that browser, then try again (closing the browser first can help)."
+        };
+        let detail = stderr.lines().rev().find(|l| l.contains("ERROR")).map(|l| format!(" ({})", l.trim())).unwrap_or_default();
+        return Err(format!("No signed-in YouTube session found in {browser}.{hint}{detail}"));
+    }
+    youtube::account::restrict(&tmp);
+    std::fs::rename(&tmp, &file).map_err(err)?;
+    yt_load_session(&state);
+    match state.yt.account().await {
+        Ok(a) => Ok(a),
+        Err(e) => {
+            let _ = std::fs::remove_file(&file);
+            yt_load_session(&state);
+            Err(format!("{e:#}"))
+        }
+    }
+}
+
+/// Signs in with a cookies.txt the person exported.
+#[tauri::command]
+async fn yt_sign_in_file(state: State<'_, AppState>, path: String) -> Res<youtube::parser::YtAccount> {
+    let file = yt_session_file(&state);
+    let tmp = file.with_extension("new");
+    youtube::account::import_file(std::path::Path::new(&path), &tmp).map_err(|e| format!("{e:#}"))?;
+    std::fs::rename(&tmp, &file).map_err(err)?;
+    yt_load_session(&state);
+    match state.yt.account().await {
+        Ok(a) => Ok(a),
+        Err(e) => {
+            let _ = std::fs::remove_file(&file);
+            yt_load_session(&state);
+            Err(format!("{e:#}"))
+        }
+    }
+}
+
+#[tauri::command]
+async fn yt_sign_out(state: State<'_, AppState>) -> Res<()> {
+    let _ = std::fs::remove_file(yt_session_file(&state));
+    yt_load_session(&state);
+    Ok(())
+}
+
+#[tauri::command]
+async fn yt_library_playlists(state: State<'_, AppState>) -> Res<Vec<youtube::parser::YtPlaylistCard>> {
+    state.yt.library_playlists().await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn yt_playlist(state: State<'_, AppState>, id: String) -> Res<YtAlbum> {
+    state.yt.playlist(&id).await.map_err(|e| format!("{e:#}"))
+}
+
+const ADDONS_KEY: &str = "addons";
+const ADDONS_OFF_KEY: &str = "addons_disabled";
+
+fn installed_addons(lib: &Library) -> Vec<addons::Installed> {
+    lib.setting(ADDONS_KEY).and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default()
+}
+
+fn disabled_builtins(lib: &Library) -> Vec<String> {
+    lib.setting(ADDONS_OFF_KEY).and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default()
+}
+
+#[tauri::command]
+async fn addons_list(state: State<'_, AppState>) -> Res<Vec<addons::AddonInfo>> {
+    let lib = state.library.lock();
+    let off = disabled_builtins(&lib);
+    let mut out = vec![addons::AddonInfo { enabled: !off.contains(&"nts".to_string()), manifest: addons::nts::manifest(), manifest_url: String::new() }];
+    out.extend(installed_addons(&lib).into_iter().map(|a| addons::AddonInfo { manifest: a.manifest, enabled: a.enabled, manifest_url: a.manifest_url }));
+    Ok(out)
+}
+
+#[tauri::command]
+async fn addon_install(state: State<'_, AppState>, url: String) -> Res<addons::Manifest> {
+    let url = url.trim().to_string();
+    let m = addons::fetch_manifest(&url).await.map_err(|e| format!("{e:#}"))?;
+    let lib = state.library.lock();
+    let mut list = installed_addons(&lib);
+    if m.id == "nts" {
+        return Err("NTS is built in.".into());
+    }
+    list.retain(|a| a.manifest.id != m.id);
+    list.push(addons::Installed { manifest_url: url, manifest: m.clone(), enabled: true });
+    lib.set_setting(ADDONS_KEY, &serde_json::to_string(&list).map_err(err)?).map_err(err)?;
+    Ok(m)
+}
+
+#[tauri::command]
+async fn addon_remove(state: State<'_, AppState>, id: String) -> Res<()> {
+    let lib = state.library.lock();
+    let mut list = installed_addons(&lib);
+    list.retain(|a| a.manifest.id != id);
+    lib.set_setting(ADDONS_KEY, &serde_json::to_string(&list).map_err(err)?).map_err(err)
+}
+
+#[tauri::command]
+async fn addon_set_enabled(state: State<'_, AppState>, id: String, enabled: bool) -> Res<()> {
+    let lib = state.library.lock();
+    if id == "nts" {
+        let mut off = disabled_builtins(&lib);
+        off.retain(|x| x != &id);
+        if !enabled {
+            off.push(id);
+        }
+        return lib.set_setting(ADDONS_OFF_KEY, &serde_json::to_string(&off).map_err(err)?).map_err(err);
+    }
+    let mut list = installed_addons(&lib);
+    for a in &mut list {
+        if a.manifest.id == id {
+            a.enabled = enabled;
+        }
+    }
+    lib.set_setting(ADDONS_KEY, &serde_json::to_string(&list).map_err(err)?).map_err(err)
+}
+
+/// One of an addon's pages: `kind` is "home", "browse" (arg = page id) or "search" (arg = query).
+#[tauri::command]
+async fn addon_page(state: State<'_, AppState>, id: String, kind: String, arg: String) -> Res<addons::Page> {
+    let r = if id == "nts" {
+        match kind.as_str() {
+            "home" => addons::nts::home(&state.nts).await,
+            "search" => addons::nts::search(&state.nts, &arg).await,
+            _ => addons::nts::browse(&state.nts, &arg).await,
+        }
+    } else {
+        let m = installed_addons(&state.library.lock()).into_iter().find(|a| a.manifest.id == id).map(|a| a.manifest).ok_or("That addon isn't installed.")?;
+        match kind.as_str() {
+            "home" => addons::web_page(&m, "home", &[]).await,
+            "search" => addons::web_page(&m, "search", &[("q", arg.as_str())]).await,
+            _ => addons::web_page(&m, "browse", &[("id", arg.as_str())]).await,
+        }
+    };
+    r.map_err(|e| format!("{e:#}"))
+}
+
+/// Plays an addon's items in order from `start` (items without audio are skipped).
+#[tauri::command]
+async fn addon_play(state: State<'_, AppState>, addon: String, addon_name: String, items: Vec<addons::Item>, start: usize, context: String) -> Res<()> {
+    let target = items.get(start).map(|i| i.id.clone());
+    let playable: Vec<&addons::Item> = items.iter().filter(|i| i.play.is_some()).collect();
+    let queue: Vec<Track> = playable
+        .iter()
+        .map(|i| {
+            let p = i.play.as_ref().unwrap();
+            let path = match (p.via.as_str(), i.live) {
+                ("ytdlp", _) => format!("ytdl:{}", p.url),
+                (_, true) => format!("stream:{}", p.url),
+                _ => format!("url:{}", p.url),
+            };
+            let date = i.date.get(..10).unwrap_or_default();
+            let sub = [i.subtitle.as_str(), if i.subtitle.is_empty() { context.as_str() } else { "" }, if i.live { "" } else { date }]
+                .iter()
+                .filter(|x| !x.is_empty())
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let mut t = radio_track(path, &i.title, &sub, &i.image, &format!("{addon}:{}", i.id));
+            t.album = if context.is_empty() { addon_name.clone() } else { context.clone() };
+            t.album_artist = addon_name.clone();
+            t.album_id = format!("addon:{addon}:{}", i.browse.clone().unwrap_or_default());
+            t.duration_ms = i.duration * 1000;
+            if !i.live {
+                t.format = "Episode".into();
+            }
+            t
+        })
+        .collect();
+    if queue.is_empty() {
+        return Err("Nothing here can be played.".into());
+    }
+    let start = target.and_then(|t| playable.iter().position(|i| i.id == t)).unwrap_or(0);
+    state.player.send(Command::Load { queue, start });
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RadioHome {
+    presets: Vec<radio::Station>,
+    recent: Vec<radio::Station>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RadioDiscover {
+    /// The tags "For you" was built from.
+    tags: Vec<String>,
+    for_you: Vec<radio::Station>,
+    local: Vec<radio::Station>,
+    world: Vec<radio::Station>,
+}
+
+#[derive(Serialize)]
+struct RadioCategory {
+    label: &'static str,
+    tag: &'static str,
+}
+
+#[tauri::command]
+async fn radio_home(state: State<'_, AppState>) -> Res<RadioHome> {
+    let lib = state.library.lock();
+    Ok(RadioHome { presets: lib.radio_presets().map_err(err)?, recent: lib.recent_radio(12).map_err(err)? })
+}
+
+/// Recommendations: stations like the listener's presets and plays, and
+/// what's popular in their country and worldwide.
+#[tauri::command]
+async fn radio_discover(state: State<'_, AppState>, country: String) -> Res<RadioDiscover> {
+    let (presets, recent) = {
+        let lib = state.library.lock();
+        (lib.radio_presets().map_err(err)?, lib.recent_radio(30).map_err(err)?)
+    };
+    let tags = radio::favourite_tags(&presets, &recent);
+    let mut have: Vec<String> = presets.iter().map(|s| s.uuid.clone()).collect();
+    have.extend(recent.iter().take(12).map(|s| s.uuid.clone()));
+    let country = country.trim().to_uppercase();
+    let (for_you, local, world) = futures::join!(
+        state.radio.for_you(&tags, &have),
+        async {
+            if country.len() == 2 {
+                state.radio.popular_in(&country, 24).await.unwrap_or_default()
+            } else {
+                vec![]
+            }
+        },
+        state.radio.popular(30),
+    );
+    let world = world.map_err(|e| format!("{e:#}"))?;
+    Ok(RadioDiscover { tags, for_you, local, world })
+}
+
+#[tauri::command]
+fn radio_categories() -> Vec<RadioCategory> {
+    radio::CATEGORIES.iter().map(|(label, tag)| RadioCategory { label, tag }).collect()
+}
+
+#[tauri::command]
+async fn radio_search(state: State<'_, AppState>, query: String) -> Res<Vec<radio::Station>> {
+    state.radio.search(&query).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn radio_tag(state: State<'_, AppState>, tag: String) -> Res<Vec<radio::Station>> {
+    state.radio.by_tag(&tag, 80).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn radio_set_preset(state: State<'_, AppState>, station: radio::Station, on: bool) -> Res<Vec<radio::Station>> {
+    let lib = state.library.lock();
+    lib.set_radio_preset(&station, on).map_err(err)?;
+    lib.radio_presets().map_err(err)
+}
+
+#[tauri::command]
+async fn radio_order_presets(state: State<'_, AppState>, uuids: Vec<String>) -> Res<()> {
+    state.library.lock().order_radio_presets(&uuids).map_err(err)
+}
+
+/// Plays a station, remembering it for recommendations.
+#[tauri::command]
+async fn radio_play_station(state: State<'_, AppState>, station: radio::Station) -> Res<()> {
+    let sub = [station.country.as_str(), station.tags.first().map(String::as_str).unwrap_or("")]
+        .iter()
+        .filter(|x| !x.is_empty())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let mut t = radio_track(format!("stream:{}", station.url), &station.name, &sub, &station.favicon, &station.uuid);
+    t.album = "Radio".into();
+    t.album_artist = station.name.clone();
+    t.album_id = format!("radio:{}", station.uuid);
+    state.player.send(Command::Load { queue: vec![t], start: 0 });
+    let _ = state.library.lock().record_radio_play(&station);
+    state.radio.count_click(&station.uuid).await;
+    Ok(())
+}
+
 #[tauri::command]
 fn radio_play_stream(state: State<AppState>, url: String, title: String, subtitle: String, image: String) {
     let t = radio_track(format!("stream:{url}"), &title, &subtitle, &image, &url);
@@ -1217,11 +1577,20 @@ pub fn run() {
                 scanning: Arc::new(AtomicBool::new(false)),
                 yt: YtClient::new(),
                 nts: nts::Client::new(cache_dir.clone()),
+                radio: radio::Client::new(),
                 stream_urls: Arc::new(Mutex::new(HashMap::new())),
                 sync_cancel: Arc::new(AtomicBool::new(false)),
                 syncing: Arc::new(AtomicBool::new(false)),
                 downloader: Downloader::new(Arc::new(AppHost { app: app.handle().clone() })),
             });
+
+            // A YouTube Music session saved by an earlier sign-in.
+            {
+                let state = app.state::<AppState>();
+                youtube::account::clean_run_copies(&data_dir);
+                prune_addon_audio(&cache_dir.join("youtube"));
+                yt_load_session(&state);
+            }
 
             // New podcast episodes: refresh feeds older than six hours, quietly.
             {
@@ -1301,6 +1670,26 @@ pub fn run() {
             nts_shows,
             nts_show,
             nts_episodes,
+            yt_account,
+            yt_sign_in_browser,
+            yt_sign_in_file,
+            yt_sign_out,
+            yt_library_playlists,
+            yt_playlist,
+            addons_list,
+            addon_install,
+            addon_remove,
+            addon_set_enabled,
+            addon_page,
+            addon_play,
+            radio_home,
+            radio_discover,
+            radio_categories,
+            radio_search,
+            radio_tag,
+            radio_set_preset,
+            radio_order_presets,
+            radio_play_station,
             radio_play_stream,
             radio_play_episodes,
             yt_album,

@@ -70,6 +70,8 @@
   }
   .no-album .row { grid-template-columns: minmax(0, 1fr) 60px 130px; }
   .table:has(.n) .row { grid-template-columns: 34px minmax(0, 1fr) 60px 130px; min-height: 44px; }
+  /* Numbered with an album column (playlists). */
+  .table:not(.no-album):has(.n) .row { grid-template-columns: 34px minmax(0, 3fr) minmax(0, 2fr) 60px 130px; }
   .table:has(.n) .row:not(.header) .song { padding-left: 0; }
   .row:not(.header):hover { background: rgba(255, 255, 255, 0.04); border-radius: 6px; }
   .row.playing { background: var(--bg-row-playing); border-radius: 6px; }

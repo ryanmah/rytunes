@@ -1,186 +1,166 @@
-<script lang="ts">
-  import { Play, Pause, RotateCw, Search, Pin, AudioLines } from 'lucide-svelte';
-  import { api, type NtsChannel, type NtsMixtape, type NtsShow } from '../lib/api';
-  import { app } from '../lib/app.svelte';
-  import Cover from './Cover.svelte';
-
-  let live = $state<NtsChannel[] | null>(null);
-  let mixtapes = $state<NtsMixtape[]>([]);
-  let shows = $state<NtsShow[] | null>(radioShowsCache);
-  let error = $state<string | null>(null);
-  let showsError = $state<string | null>(null);
-  let filter = $state('');
-  let limit = $state(60);
-  let more = $state<HTMLDivElement>();
-
-  $effect(() => { app.resetTint(); });
-  async function loadLive() {
-    try { live = await api.ntsLive(); error = null; } catch (e) { error = String(e); }
-  }
-  $effect(() => {
-    loadLive();
-    api.ntsMixtapes().then((m) => (mixtapes = m)).catch(() => {});
-    if (!shows) api.ntsShows().then((s) => (shows = radioShowsCache = s)).catch((e) => (showsError = String(e)));
-    // What's on changes on the hour: refresh while the page is open.
-    const t = setInterval(loadLive, 60_000);
-    return () => clearInterval(t);
-  });
-
-  const shown = $derived.by(() => {
-    if (!shows) return [];
-    const q = filter.trim().toLowerCase();
-    return q ? shows.filter((s) => `${s.name} ${s.genres.join(' ')} ${s.location}`.toLowerCase().includes(q)) : shows;
-  });
-  $effect(() => { filter; limit = 60; });
-  // Load more show cards as the end of the list scrolls into view.
-  $effect(() => {
-    if (!more) return;
-    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) limit += 60; }, { root: app.scroller, rootMargin: '600px' });
-    io.observe(more);
-    return () => io.disconnect();
-  });
-
-  const playingUrl = $derived(app.current?.path.startsWith('stream:') ? app.current.path.slice(7) : null);
-  function playStream(url: string, title: string, subtitle: string, image: string) {
-    if (playingUrl === url) api.togglePause();
-    else api.radioPlayStream(url, title, subtitle, image);
-  }
-  const time = (iso: string) => iso ? new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
+<script module lang="ts">
+  import type { RadioDiscover } from '../lib/api';
+  // Recommendations survive leaving and coming back to the page.
+  let discoverCache: RadioDiscover | null = null;
+  let categoriesCache: { label: string; tag: string }[] = [];
 </script>
 
-<script lang="ts" module>
-  import type { NtsShow as S } from '../lib/api';
-  let radioShowsCache: S[] | null = null;
+<script lang="ts">
+  import { Search, X, RotateCw, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-svelte';
+  import { api, type Station } from '../lib/api';
+  import { app } from '../lib/app.svelte';
+  import { radio, homeCountry, countryName } from '../lib/radio.svelte';
+  import StationCard from './StationCard.svelte';
+
+  let discover = $state<RadioDiscover | null>(discoverCache);
+  let discoverError = $state<string | null>(null);
+  let categories = $state(categoriesCache);
+  let query = $state('');
+  // What the list area shows instead of the home sections: a search or a category.
+  let list = $state<{ title: string; stations: Station[] | null; error?: string } | null>(null);
+  let listToken = 0;
+  const country = homeCountry();
+
+  $effect(() => { app.resetTint(); });
+  $effect(() => {
+    radio.load();
+    if (!categories.length) api.radioCategories().then((c) => (categories = categoriesCache = c));
+    loadDiscover(false);
+  });
+  // New presets change "For you": refresh recommendations when they do.
+  let presetCount = -1;
+  $effect(() => {
+    const n = radio.presets.length;
+    if (!radio.loaded) return;
+    if (presetCount >= 0 && n !== presetCount) loadDiscover(true);
+    presetCount = n;
+  });
+  async function loadDiscover(force: boolean) {
+    if (discover && !force) return;
+    discoverError = null;
+    try { discover = discoverCache = await api.radioDiscover(country); }
+    catch (e) { discoverError = String(e); }
+  }
+  async function show(title: string, fetch: () => Promise<Station[]>) {
+    const token = ++listToken;
+    list = { title, stations: null };
+    try { const st = await fetch(); if (token === listToken) list = { title, stations: st }; }
+    catch (e) { if (token === listToken) list = { title, stations: [], error: String(e) }; }
+  }
+  function search(e: Event) {
+    e.preventDefault();
+    const q = query.trim();
+    if (!q) { list = null; return; }
+    show(`“${q}”`, () => api.radioSearch(q));
+  }
+  function back() { list = null; query = ''; listToken++; }
+  const presetPlaying = (s: Station) => radio.playing(s) && app.player.playing;
 </script>
 
 <div class="page">
   <div class="overline">Radio</div>
-  <h1>NTS</h1>
+  <h1>Radio</h1>
 
-  {#if error}
-    <div class="error"><p>{error}</p><button class="pill" onclick={loadLive}><RotateCw size={14} /> Retry</button></div>
-  {/if}
-  <div class="live">
-    {#each live ?? [] as c (c.channel)}
-      {@const on = playingUrl === c.streamUrl}
-      <div class="channel" class:on>
-        <div class="cimg"><Cover url={c.now.image} radius={8} /></div>
-        <div class="cbody">
-          <div class="badge-live"><span class="dot"></span> NTS {c.channel} · Live</div>
-          <button class="ctitle" disabled={!c.now.showAlias} onclick={() => app.navigate({ page: 'ntsShow', alias: c.now.showAlias })}>{c.now.title}</button>
-          <div class="cmeta">{time(c.now.start)} – {time(c.now.end)}{c.now.location ? ` · ${c.now.location}` : ''}</div>
-          {#if c.now.genres.length}<div class="genres">{#each c.now.genres.slice(0, 4) as g}<span>{g}</span>{/each}</div>{/if}
-          <div class="next">
-            {#each c.next.slice(0, 3) as n}
-              <div><span class="nt">{time(n.start)}</span> {n.title}</div>
-            {/each}
-          </div>
-        </div>
-        <button class="bigplay" title={on && app.player.playing ? 'Pause' : `Listen to NTS ${c.channel}`}
-                onclick={() => playStream(c.streamUrl, c.now.title, `NTS ${c.channel} · Live`, c.now.image)}>
-          {#if on && app.player.playing}<Pause size={20} fill="#000" />{:else}<Play size={20} fill="#000" />{/if}
-        </button>
-      </div>
-    {:else}
-      {#if !error}<p class="muted">Tuning in…</p>{/if}
-    {/each}
-  </div>
-
-  {#if mixtapes.length}
-    <h2>Infinite Mixtapes</h2>
-    <div class="mixtapes">
-      {#each mixtapes as m (m.alias)}
-        {@const on = playingUrl === m.streamUrl}
-        <button class="mix" class:on onclick={() => playStream(m.streamUrl, m.title, 'NTS Infinite Mixtape', m.image)} title={m.description}>
-          <div class="mimg">
-            <Cover url={m.image} radius={8} />
-            <span class="mplay">{#if on && app.player.playing}<AudioLines size={18} />{:else}<Play size={16} fill="#000" />{/if}</span>
-          </div>
-          <div class="t">{m.title}</div>
-          <div class="m">{m.subtitle}</div>
+  {#if radio.presets.length}
+    <div class="presets">
+      {#each radio.presets as p, i (p.uuid)}
+        <button class="preset" class:on={radio.playing(p)} title={p.name}
+                onclick={() => (radio.playing(p) ? api.togglePause() : radio.play(p))}
+                oncontextmenu={(e) => app.openMenu(e, [
+                  { label: 'Move left', action: () => radio.move(p, -1) },
+                  { label: 'Move right', action: () => radio.move(p, 1) },
+                  { label: 'Remove preset', action: () => radio.toggle(p) },
+                ])}>
+          <span class="num">{i + 1}</span>
+          <span class="pname">{p.name}</span>
+          <span class="pi">{#if presetPlaying(p)}<Pause size={13} fill="currentColor" />{:else}<Play size={13} fill="currentColor" />{/if}</span>
         </button>
       {/each}
     </div>
   {/if}
 
-  {#if app.pinnedShows.length}
-    <h2>Your shows</h2>
-    <div class="pins">
-      {#each app.pinnedShows as p (p.alias)}
-        <button class="pin" onclick={() => app.navigate({ page: 'ntsShow', alias: p.alias })}>
-          <span class="pimg"><Cover url={p.image} radius={6} /></span><span>{p.name}</span>
-        </button>
+  <form class="search" onsubmit={search}>
+    <Search size={16} color="#8a8a92" />
+    <input placeholder="Search stations by name, genre or city" bind:value={query} />
+    {#if query || list}<button type="button" class="clear" title="Clear" onclick={back}><X size={15} /></button>{/if}
+  </form>
+
+  {#if categories.length}
+    <div class="cats">
+      {#each categories as c (c.tag)}
+        <button class="pill" class:selected={list?.title === c.label} onclick={() => { query = ''; show(c.label, () => api.radioTag(c.tag)); }}>{c.label}</button>
       {/each}
     </div>
   {/if}
 
-  <div class="showhead">
-    <h2>All shows {#if shows}<span class="n">{shows.length}</span>{/if}</h2>
-    <label class="filter"><Search size={14} color="#8a8a92" /><input placeholder="Find a show, genre or city" bind:value={filter} /></label>
-  </div>
-  {#if showsError}
-    <div class="error"><p>{showsError}</p><button class="pill" onclick={() => { showsError = null; api.ntsShows(true).then((s) => (shows = radioShowsCache = s)).catch((e) => (showsError = String(e))); }}><RotateCw size={14} /> Retry</button></div>
-  {:else if !shows}
-    <p class="muted">Loading every NTS show… the first time takes a little while, then it's kept for a week.</p>
+  {#if list}
+    <div class="listhead">
+      <button class="icon-btn" title="Back to stations" onclick={back}><ChevronLeft size={18} /></button>
+      <h2>{list.title}</h2>
+    </div>
+    {#if !list.stations}<p class="muted">Finding stations…</p>
+    {:else if list.error}<p class="err">{list.error}</p>
+    {:else if !list.stations.length}<p class="muted">No stations found that ryTunes can play.</p>
+    {:else}<div class="grid">{#each list.stations as s (s.uuid)}<StationCard station={s} />{/each}</div>{/if}
   {:else}
-    <div class="shows">
-      {#each shown.slice(0, limit) as s (s.alias)}
-        <button class="show" onclick={() => app.navigate({ page: 'ntsShow', alias: s.alias })}
-                oncontextmenu={(e) => app.openMenu(e, [{ label: app.isPinned(s.alias) ? 'Unpin from Your shows' : 'Pin to Your shows', action: () => app.togglePin(s) }])}>
-          <Cover url={s.image} radius={8} />
-          <div class="t">{#if app.isPinned(s.alias)}<Pin size={11} /> {/if}{s.name}</div>
-          <div class="m">{[s.location, s.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · ')}</div>
-        </button>
-      {/each}
-    </div>
-    {#if shown.length > limit}<div class="more" bind:this={more}>Loading more shows…</div>{/if}
-    {#if !shown.length}<p class="muted">No shows match “{filter}”.</p>{/if}
+    {#if !radio.presets.length && radio.loaded}
+      <p class="hint">Tip: star a station to save it as a preset. Presets stay at the top of this page, numbered like the buttons on a car radio.</p>
+    {/if}
+
+    {#if radio.recent.length}
+      <h2>Recently played</h2>
+      <div class="grid">{#each radio.recent.slice(0, 6) as s (s.uuid)}<StationCard station={s} />{/each}</div>
+    {/if}
+
+    {#if discoverError}
+      <div class="error"><p class="err">{discoverError}</p><button class="pill" onclick={() => loadDiscover(true)}><RotateCw size={14} /> Retry</button></div>
+    {:else if !discover}
+      <p class="muted">Finding stations…</p>
+    {:else}
+      {#if discover.forYou.length}
+        <h2>For you</h2>
+        <p class="sub">Like your {radio.presets.length ? 'presets and ' : ''}recent listening: {discover.tags.join(', ')}</p>
+        <div class="grid">{#each discover.forYou.slice(0, 12) as s (s.uuid)}<StationCard station={s} />{/each}</div>
+      {/if}
+      {#if discover.local.length}
+        <h2>Popular in {countryName(country)}</h2>
+        <div class="grid">{#each discover.local.slice(0, 12) as s (s.uuid)}<StationCard station={s} />{/each}</div>
+      {/if}
+      <h2>Popular worldwide <button class="icon-btn small" title="Refresh" onclick={() => loadDiscover(true)}><RotateCw size={13} /></button></h2>
+      <div class="grid">{#each discover.world.slice(0, 18) as s (s.uuid)}<StationCard station={s} />{/each}</div>
+    {/if}
+    <p class="credit">Stations from the community-run <button class="link" onclick={() => import('@tauri-apps/plugin-opener').then((o) => o.openUrl('https://www.radio-browser.info'))}>Radio Browser</button> directory.</p>
   {/if}
 </div>
 
 <style>
   .page { padding: 4px var(--pad-x) 48px; }
-  h1 { font-size: 44px; font-weight: 800; letter-spacing: -1.2px; margin: 8px 0 22px; }
-  h2 { font-size: 22px; font-weight: 800; margin: 36px 0 14px; display: flex; gap: 10px; align-items: baseline; }
-  h2 .n { font-size: 13px; color: var(--text-tertiary); font-weight: 600; }
+  h1 { font-size: 44px; font-weight: 800; letter-spacing: -1.2px; margin: 8px 0 18px; }
+  h2 { font-size: 22px; font-weight: 800; margin: 30px 0 12px; display: flex; align-items: center; gap: 10px; }
+  .sub { color: var(--text-tertiary); font-size: 12px; margin: -6px 0 12px; }
   .muted { color: var(--text-secondary); }
-  .error { color: var(--accent-badge-text); margin-bottom: 16px; }
-  .error p { white-space: pre-wrap; margin: 0 0 12px; }
-  .live { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; }
-  .channel { display: flex; gap: 18px; padding: 16px; border-radius: 12px; background: var(--bg-card); border: 1px solid rgba(255, 255, 255, 0.06); position: relative; min-width: 0; }
-  .channel.on { border-color: rgba(255, 59, 78, 0.5); }
-  .cimg { width: 132px; flex-shrink: 0; }
-  .cbody { flex: 1; min-width: 0; padding-right: 50px; }
-  .badge-live { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--accent-badge-text); }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse 1.6s infinite; }
-  @keyframes pulse { 50% { opacity: 0.35; } }
-  .ctitle { display: block; font-size: 20px; font-weight: 800; margin: 6px 0 4px; text-align: left; line-height: 1.2; }
-  .ctitle:hover:not(:disabled) { text-decoration: underline; }
-  .ctitle:disabled { opacity: 1; cursor: default; }
-  .cmeta { font-size: 12px; color: var(--text-secondary); }
-  .genres { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-  .genres span { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--bg-control); color: #e8e8ec; }
-  .next { margin-top: 10px; font-size: 12px; color: var(--text-tertiary); display: flex; flex-direction: column; gap: 3px; }
-  .next div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .nt { color: var(--text-secondary); font-variant-numeric: tabular-nums; margin-right: 6px; }
-  .bigplay { position: absolute; right: 16px; top: 16px; width: 48px; height: 48px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; }
-  .bigplay:hover { transform: scale(1.05); }
-  .mixtapes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 18px; }
-  .mix, .show { text-align: left; min-width: 0; display: flex; flex-direction: column; justify-content: flex-start; }
-  .mimg { position: relative; }
-  .mplay { position: absolute; right: 8px; bottom: 8px; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: var(--accent); display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.15s; }
-  .mix:hover .mplay, .mix.on .mplay { opacity: 1; }
-  .mix.on .t { color: var(--accent); }
-  .t { font-size: 14px; font-weight: 600; margin-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 4px; }
-  .m { font-size: 12px; color: var(--text-tertiary); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }
-  .pins { display: flex; flex-wrap: wrap; gap: 8px; }
-  .pin { display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; border-radius: 999px; background: var(--bg-control); font-size: 13px; font-weight: 600; }
-  .pin:hover { background: var(--bg-control-active); }
-  .pimg { width: 28px; }
-  .showhead { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
-  .filter { height: 36px; width: 280px; border-radius: 999px; background: var(--bg-input); display: flex; align-items: center; gap: 8px; padding: 0 14px; margin-bottom: 14px; }
-  .filter input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 13px; }
-  .filter input::placeholder { color: var(--text-tertiary); }
-  .shows { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 18px; }
-  .more { color: var(--text-tertiary); font-size: 12px; padding: 20px 0; text-align: center; }
+  .err { color: var(--accent-badge-text); }
+  .hint { color: var(--text-tertiary); font-size: 13px; margin: 18px 0 0; }
+  .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-bottom: 18px; }
+  .preset { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 12px 0 6px; border-radius: 10px; background: var(--bg-card); border: 1px solid rgba(255, 255, 255, 0.08); min-width: 0; text-align: left; }
+  .preset:hover { background: var(--bg-control); }
+  .preset.on { border-color: var(--accent); }
+  .num { width: 30px; height: 30px; border-radius: 7px; background: var(--bg-control-active); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .preset.on .num { background: var(--accent); }
+  .pname { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pi { color: var(--text-tertiary); display: inline-flex; }
+  .preset.on .pi { color: #fff; }
+  .search { display: flex; align-items: center; gap: 10px; max-width: 640px; height: 46px; padding: 0 12px 0 16px; border-radius: 999px; background: var(--bg-input); }
+  .search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 14px; }
+  .clear { color: var(--text-tertiary); display: inline-flex; }
+  .clear:hover { color: #fff; }
+  .cats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .listhead { display: flex; align-items: center; gap: 8px; margin: 26px 0 12px; }
+  .listhead h2 { margin: 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+  .icon-btn.small { width: 28px; height: 28px; }
+  .error { display: flex; align-items: center; gap: 12px; margin-top: 24px; }
+  .credit { color: var(--text-tertiary); font-size: 12px; margin-top: 34px; }
+  .link { color: var(--text-secondary); text-decoration: underline; }
+  .link:hover { color: #fff; }
 </style>

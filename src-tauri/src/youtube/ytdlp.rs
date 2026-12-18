@@ -99,7 +99,10 @@ pub fn watch_url(video_id: &str) -> String {
 
 pub fn common_args(cookies_from_browser: &str) -> Vec<String> {
     let mut a: Vec<String> = ["--no-playlist", "--no-warnings", "--encoding", "utf-8"].map(String::from).to_vec();
-    if !cookies_from_browser.is_empty() {
+    // The signed-in session wins over reading a browser's cookies.
+    if let Some(file) = super::account::cookie_copy_for_run() {
+        a.extend(["--cookies".into(), file.to_string_lossy().to_string()]);
+    } else if !cookies_from_browser.is_empty() {
         a.extend(["--cookies-from-browser".into(), cookies_from_browser.to_string()]);
     }
     if let Some(ff) = find("ffmpeg") {

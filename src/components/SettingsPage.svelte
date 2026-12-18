@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { FolderOpen, RefreshCw, Check, X, Download, ExternalLink } from 'lucide-svelte';
+  import { FolderOpen, RefreshCw, Check, X, Download, ExternalLink, Plus, Trash2 } from 'lucide-svelte';
+  import { addonIcon, addonIconUrl } from '../lib/addonIcons';
+  import { ask } from '@tauri-apps/plugin-dialog';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { open } from '@tauri-apps/plugin-dialog';
   import { api, events, fmtBytes, type YtSettings, type YtStatus, type UpdateCheck } from '../lib/api';
@@ -11,6 +13,47 @@
   let ytEl = $state<HTMLElement>();
 
   $effect(() => { app.resetTint(); });
+
+  // YouTube Music account.
+  let signBrowser = $state('firefox');
+  let signing = $state(false);
+  let signError = $state<string | null>(null);
+  async function signIn(fn: () => Promise<unknown>) {
+    signing = true; signError = null;
+    try { await fn(); await app.checkYtAccount(); app.notify(`Signed in as ${app.ytAccount?.name ?? 'your account'}`); }
+    catch (e) { signError = String(e); }
+    finally { signing = false; }
+  }
+  async function signInFile() {
+    const f = await open({ title: 'Choose your exported cookies.txt', filters: [{ name: 'Cookies', extensions: ['txt'] }] });
+    if (typeof f === 'string') signIn(() => api.ytSignInFile(f));
+  }
+  async function signOut() {
+    if (!(await ask('Sign out of YouTube Music in ryTunes? Your saved session is deleted from this computer.', { title: 'Sign out', okLabel: 'Sign out' }))) return;
+    await api.ytSignOut();
+    await app.checkYtAccount();
+  }
+
+  // Addons.
+  let addonUrl = $state('');
+  let addonBusy = $state(false);
+  async function installAddon(e: Event) {
+    e.preventDefault();
+    if (!addonUrl.trim()) return;
+    addonBusy = true;
+    try { const m = await api.addonInstall(addonUrl); addonUrl = ''; await app.loadAddons(); app.notify(`Added ${m.name}`); }
+    catch (err) { app.notify(String(err)); }
+    finally { addonBusy = false; }
+  }
+  async function toggleAddon(id: string, enabled: boolean) {
+    await api.addonSetEnabled(id, enabled);
+    await app.loadAddons();
+  }
+  async function removeAddon(id: string, name: string) {
+    if (!(await ask(`Remove the ${name} addon?`, { title: 'Remove addon', kind: 'warning', okLabel: 'Remove' }))) return;
+    await api.addonRemove(id);
+    await app.loadAddons();
+  }
 
   // Updates from GitHub.
   let upd = $state<UpdateCheck | null>(null);
@@ -103,6 +146,32 @@
     {/if}
   </section>
   <section>
+    <h2>Addons</h2>
+    {#each app.addons as a (a.manifest.id)}
+      {@const Icon = addonIcon(a.manifest.icon)}
+      {@const url = addonIconUrl(a.manifest.icon)}
+      <div class="field">
+        <div class="addon">
+          <span class="aicon">{#if url}<img src={url} alt="" />{:else if Icon}<Icon size={18} />{/if}</span>
+          <div>
+            <div class="label">{a.manifest.name} <span class="ver">{a.manifest.builtin ? 'built in' : `v${a.manifest.version}`}</span></div>
+            <div class="value">{a.manifest.description}{#if a.manifestUrl}<br /><span class="src">{a.manifestUrl}</span>{/if}</div>
+          </div>
+        </div>
+        <div class="row">
+          <label class="check"><input type="checkbox" checked={a.enabled} onchange={(e) => toggleAddon(a.manifest.id, (e.currentTarget as HTMLInputElement).checked)} /> On</label>
+          {#if !a.manifest.builtin}<button class="icon-btn" title="Remove" onclick={() => removeAddon(a.manifest.id, a.manifest.name)}><Trash2 size={15} /></button>{/if}
+        </div>
+      </div>
+    {/each}
+    <form class="addform" onsubmit={installAddon}>
+      <input placeholder="Add an addon by its manifest address (https://…/manifest.json)" bind:value={addonUrl} />
+      <button class="pill" type="submit" disabled={!addonUrl.trim() || addonBusy}><Plus size={15} /> {addonBusy ? 'Adding…' : 'Add'}</button>
+    </form>
+    <p class="note">Addons add sources to ryTunes: each gets its own sidebar entry and, if it can search, a button on the search page. Only add addons from people you trust.</p>
+  </section>
+
+  <section>
     <h2>Collection</h2>
     <div class="field">
       <div>
@@ -127,6 +196,30 @@
 
   <section bind:this={ytEl}>
     <h2>YouTube Music</h2>
+    <div class="field">
+      <div>
+        <div class="label">Account</div>
+        {#if app.ytAccount}
+          <div class="value acct">{#if app.ytAccount.photo}<img src={app.ytAccount.photo} alt="" referrerpolicy="no-referrer" />{/if}Signed in as <b>{app.ytAccount.name}</b> {app.ytAccount.handle}</div>
+          <div class="value">Your playlists and liked music show on the YouTube Music page, and downloads use your account (Premium gets its higher-quality audio where yt-dlp can reach it).</div>
+        {:else}
+          <div class="value">Sign in to see your playlists and liked music. ryTunes uses the session from a browser where you're signed in to music.youtube.com, or a cookies.txt you export. It's kept only on this computer.</div>
+          {#if app.ytAccountError}<div class="value err">{app.ytAccountError}</div>{/if}
+          {#if signError}<div class="value err">{signError}</div>{/if}
+        {/if}
+      </div>
+      <div class="row">
+        {#if app.ytAccount}
+          <button class="pill" onclick={signOut}>Sign out</button>
+        {:else}
+          <select bind:value={signBrowser} disabled={signing} title="Browser to sign in from">
+            {#each browsers.filter(([v]) => v) as [v, label] (v)}<option value={v}>{label}</option>{/each}
+          </select>
+          <button class="pill selected" disabled={signing} onclick={() => signIn(() => api.ytSignInBrowser(signBrowser))}>{signing ? 'Signing in…' : 'Sign in'}</button>
+          <button class="pill" disabled={signing} onclick={signInFile}>cookies.txt…</button>
+        {/if}
+      </div>
+    </div>
     {#if status}
       <div class="tools">
         <span class:ok={!!status.ytdlp}>{#if status.ytdlp}<Check size={13} />{:else}<X size={13} />{/if} yt-dlp {status.version ?? (status.ytdlp ? '' : 'not found')}</span>
@@ -208,6 +301,15 @@
     padding: 0 10px; font: inherit; font-size: 13px; flex-shrink: 0;
   }
   .err { color: var(--accent-badge-text); }
+  .acct { display: flex; align-items: center; gap: 8px; }
+  .acct img { width: 22px; height: 22px; border-radius: 50%; }
+  .addon { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+  .aicon { width: 34px; height: 34px; border-radius: 8px; background: var(--bg-control-active); display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden; }
+  .aicon img { width: 100%; height: 100%; object-fit: cover; }
+  .ver { font-size: 11px; font-weight: 500; color: var(--text-tertiary); margin-left: 6px; }
+  .src { font-size: 11px; color: var(--text-tertiary); }
+  .addform { display: flex; gap: 8px; margin-top: 12px; }
+  .addform input { flex: 1; height: 36px; border-radius: 8px; background: var(--bg-input); border: 1px solid var(--border-strong); padding: 0 10px; outline: none; font-size: 13px; color: #fff; min-width: 0; }
   .progress { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-secondary); padding-bottom: 8px; }
   .bar { height: 4px; border-radius: 4px; background: var(--track-inactive); overflow: hidden; }
   .bar span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }

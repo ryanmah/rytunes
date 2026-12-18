@@ -24,7 +24,7 @@
   import HomePage from './components/HomePage.svelte';
   import SearchPage from './components/SearchPage.svelte';
   import RadioPage from './components/RadioPage.svelte';
-  import NtsShowPage from './components/NtsShowPage.svelte';
+  import AddonPage from './components/AddonPage.svelte';
   import PodcastsPage from './components/PodcastsPage.svelte';
   import PodcastPage from './components/PodcastPage.svelte';
   import DevicesPage from './components/DevicesPage.svelte';
@@ -70,8 +70,8 @@
           <SearchPage q={app.route.q} />
         {:else if app.route.page === 'radio'}
           <RadioPage />
-        {:else if app.route.page === 'ntsShow'}
-          {#key app.route.alias}<NtsShowPage alias={app.route.alias} />{/key}
+        {:else if app.route.page === 'addon'}
+          {#key `${app.route.id}|${app.route.browse ?? ''}`}<AddonPage id={app.route.id} browse={app.route.browse ?? ''} />{/key}
         {:else if app.route.page === 'podcasts'}
           <PodcastsPage />
         {:else if app.route.page === 'podcast'}
@@ -98,6 +98,8 @@
           <YouTubePage q={app.route.q} tab={app.route.tab} />
         {:else if app.route.page === 'ytAlbum'}
           {#key app.route.id}<YtAlbumPage id={app.route.id} />{/key}
+        {:else if app.route.page === 'ytPlaylist'}
+          {#key app.route.id}<YtAlbumPage id={app.route.id} playlist />{/key}
         {:else if app.route.page === 'ytArtist'}
           {#key app.route.id}<YtArtistPage id={app.route.id} />{/key}
         {:else if app.route.page === 'settings'}
