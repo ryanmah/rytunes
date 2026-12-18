@@ -1,14 +1,17 @@
 <script lang="ts">
   import { Disc3 } from 'lucide-svelte';
   import { coverUrl } from '../lib/api';
-  let { albumId, size = '100%', radius = 4 }: { albumId: string | null; size?: string; radius?: number } = $props();
+  // `url` (a remote image, e.g. YouTube Music artwork) wins over the album's local cover.
+  let { albumId = null, url = null, size = '100%', radius = 4 }:
+    { albumId?: string | null; url?: string | null; size?: string; radius?: number } = $props();
   let failed = $state(false);
-  $effect(() => { albumId; failed = false; });
+  $effect(() => { albumId; url; failed = false; });
+  const src = $derived(url || (albumId && !albumId.startsWith('yt:') ? coverUrl(albumId) : null));
 </script>
 
 <div class="cover" style:width={size} style:border-radius="{radius}px">
-  {#if albumId && !failed}
-    <img src={coverUrl(albumId)} alt="" loading="lazy" draggable="false" onerror={() => (failed = true)} />
+  {#if src && !failed}
+    <img {src} referrerpolicy="no-referrer" alt="" loading="lazy" draggable="false" onerror={() => (failed = true)} />
   {:else}
     <div class="none"><Disc3 size={32} strokeWidth={1.25} /></div>
   {/if}

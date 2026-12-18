@@ -9,7 +9,7 @@
   const ph = (name: string): Route => ({ page: 'placeholder', name });
   const top: Item[] = [
     { name: 'Home', icon: House, route: ph('Home') },
-    { name: 'YouTube Music', icon: Compass, route: ph('YouTube Music') },
+    { name: 'YouTube Music', icon: Compass, route: { page: 'yt' } },
     { name: 'Radios', icon: Radio, route: ph('Radios') },
   ];
   const collection: Item[] = [
@@ -33,6 +33,7 @@
     if (r.page === 'artists') return cur.page === 'artists' || cur.page === 'artist';
     if (r.page === 'placeholder') return cur.page === 'placeholder' && cur.name === r.name;
     if (r.page === 'smart') return cur.page === 'smart' && cur.kind === r.kind;
+    if (r.page === 'yt') return cur.page === 'yt' || cur.page === 'ytAlbum' || cur.page === 'ytArtist';
     return cur.page === r.page;
   }
 </script>
@@ -42,6 +43,7 @@
           title={app.sidebarCollapsed ? it.name : undefined} onclick={() => app.navigate(it.route)}>
     <it.icon size={20} strokeWidth={1.75} />
     <span class="label">{it.name}</span>
+    {#if it.route.page === 'yt' && app.activeDownloads}<span class="count" title="Downloading">{app.activeDownloads}</span>{/if}
   </button>
 {/snippet}
 
@@ -82,6 +84,9 @@
     margin-bottom: 2px;
   }
   .item.smart { font-weight: 500; }
+  .count { margin-left: auto; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+  nav.collapsed .count { position: absolute; margin: -18px 0 0 22px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+  .item { position: relative; }
   .item:hover { color: #fff; }
   .item.active { background: var(--bg-sidebar-active); color: #fff; }
   .overline { padding: 20px 12px 8px; }

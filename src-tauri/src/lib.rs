@@ -5,6 +5,7 @@
 mod covers;
 mod library;
 mod player;
+mod youtube;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,8 +20,13 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use covers::{CoverCache, Palette};
 use library::{Album, ArtistSummary, Library, Lyrics, Playlist, ScanReport, SmartKind, Stats, Track, TrackDetails};
 use player::{Command, Player, PlayerState, Repeat};
+use youtube::client::{Client as YtClient, SearchResults};
+use youtube::download::{DlItem, Downloader, Host, YtSettings};
+use youtube::parser::{join_artists, YtAlbum, YtArtistPage, YtTrack};
+use youtube::ytdlp;
 
 const FOLDER_KEY: &str = "library_folder";
+const YT_KEY: &str = "youtube";
 
 struct AppState {
     db_path: PathBuf,
@@ -28,6 +34,120 @@ struct AppState {
     covers: CoverCache,
     player: Player,
     scanning: Arc<AtomicBool>,
+    yt: YtClient,
+    downloader: Downloader,
+}
+
+impl AppState {
+    fn yt_settings(&self) -> YtSettings {
+        self.library.lock().setting(YT_KEY).and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default()
+    }
+}
+
+/// Connects the downloader to the app: settings, target folder, and adding
+/// finished files to the library.
+struct AppHost {
+    app: AppHandle,
+}
+
+impl Host for AppHost {
+    fn settings(&self) -> YtSettings {
+        self.app.state::<AppState>().yt_settings()
+    }
+    fn download_dir(&self) -> Option<PathBuf> {
+        let state = self.app.state::<AppState>();
+        let s = state.yt_settings();
+        if !s.download_dir.is_empty() {
+            return Some(PathBuf::from(s.download_dir));
+        }
+        current_folder(&state).map(PathBuf::from)
+    }
+    fn imported(&self, path: &Path) {
+        let state = self.app.state::<AppState>();
+        if let Err(e) = state.library.lock().import_file(path) {
+            log::warn!("importing {}: {e:#}", path.display());
+        }
+        let _ = self.app.emit("library-changed", ());
+    }
+    fn changed(&self, items: &[DlItem]) {
+        let _ = self.app.emit("yt-downloads", items);
+    }
+}
+
+/// A YouTube Music result as a queue entry; the player fetches it on demand.
+fn yt_queue_track(t: &YtTrack, album_artist: &str) -> Track {
+    // Stable negative id so it never collides with library rows.
+    let mut h: i64 = 0;
+    for b in t.video_id.bytes() {
+        h = h.wrapping_mul(31).wrapping_add(b as i64);
+    }
+    let artist = join_artists(&t.artists);
+    Track {
+        id: -(h.abs().max(1)),
+        path: format!("ytmusic:{}", t.video_id),
+        title: t.title.clone(),
+        artist: if artist.is_empty() { album_artist.to_string() } else { artist },
+        album: t.album.clone(),
+        album_artist: if album_artist.is_empty() { join_artists(&t.artists) } else { album_artist.to_string() },
+        year: t.year,
+        track_no: t.track_no,
+        disc_no: None,
+        duration_ms: t.duration_sec * 1000,
+        format: "YouTube".into(),
+        sample_rate: None,
+        bitrate: None,
+        added_at: 0,
+        album_id: format!("yt:{}", t.album_id),
+        play_count: 0,
+        last_played: None,
+        favourite: false,
+        youtube_id: Some(t.video_id.clone()),
+        art_url: (!t.thumbnail.is_empty()).then(|| t.thumbnail.clone()),
+    }
+}
+
+/// Fetches a YouTube track into the playback cache (or finds it there).
+fn resolve_youtube(app: &AppHandle, cache: &Path, t: &Track) -> Result<String, String> {
+    let id = t.path.trim_start_matches("ytmusic:");
+    let base = cache.join(id);
+    if let Some(p) = ytdlp::existing_file(&base) {
+        return Ok(p.to_string_lossy().into());
+    }
+    let _ = std::fs::create_dir_all(cache);
+    let settings = app.state::<AppState>().yt_settings();
+    let exe = ytdlp::find_ytdlp(Some(&settings.ytdlp_path))
+        .ok_or("Playing from YouTube Music needs yt-dlp. Install it, or set its location in Settings → YouTube Music.")?;
+    let mut last = String::new();
+    for attempt in 0..ytdlp::FALLBACK_CLIENTS.len() {
+        let args = youtube::download::download_args("m4a", attempt, &settings.cookies_from_browser, &base, id);
+        match youtube::download::run_ytdlp(&exe, &args, |_| {}) {
+            Ok(_) => {
+                if let Some(p) = ytdlp::existing_file(&base) {
+                    return Ok(p.to_string_lossy().into());
+                }
+                return Err("yt-dlp finished, but the file wasn't found.".into());
+            }
+            Err(e) => {
+                last = e;
+                if !ytdlp::is_refused(&last) {
+                    break;
+                }
+            }
+        }
+    }
+    Err(ytdlp::explain(&last))
+}
+
+/// Drops cached YouTube audio older than two weeks.
+fn prune_cache(dir: &Path) {
+    let cutoff = std::time::SystemTime::now() - Duration::from_secs(14 * 86400);
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for e in entries.flatten() {
+            if e.metadata().and_then(|m| m.modified()).map(|t| t < cutoff).unwrap_or(false) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
 }
 
 type Res<T> = Result<T, String>;
@@ -297,6 +417,104 @@ fn clear_queue(state: State<AppState>) {
 }
 
 #[tauri::command]
+async fn yt_search(state: State<'_, AppState>, query: String) -> Res<SearchResults> {
+    state.yt.search(&query).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn yt_album(state: State<'_, AppState>, browse_id: String) -> Res<YtAlbum> {
+    state.yt.album(&browse_id).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn yt_artist(state: State<'_, AppState>, browse_id: String) -> Res<YtArtistPage> {
+    state.yt.artist(&browse_id).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn yt_download(state: State<AppState>, tracks: Vec<YtTrack>, album_artist: String) -> Res<usize> {
+    state.downloader.enqueue(tracks, &album_artist).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn yt_download_album(state: State<'_, AppState>, browse_id: String) -> Res<usize> {
+    let album = state.yt.album(&browse_id).await.map_err(|e| format!("{e:#}"))?;
+    if album.tracks.is_empty() {
+        return Err("This album has no tracks that can be downloaded.".into());
+    }
+    state.downloader.enqueue(album.tracks, &join_artists(&album.artists)).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn library_youtube_ids(state: State<AppState>) -> Res<Vec<String>> {
+    state.library.lock().youtube_ids().map_err(err)
+}
+
+#[tauri::command]
+fn yt_downloads(state: State<AppState>) -> Vec<DlItem> {
+    state.downloader.items()
+}
+
+#[tauri::command]
+fn yt_retry_failed(state: State<AppState>) -> Res<usize> {
+    state.downloader.retry_failed().map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn yt_clear_finished(state: State<AppState>) {
+    state.downloader.clear_finished();
+}
+
+#[tauri::command]
+fn yt_settings(state: State<AppState>) -> YtSettings {
+    state.yt_settings()
+}
+
+#[tauri::command]
+fn set_yt_settings(state: State<AppState>, settings: YtSettings) -> Res<()> {
+    let json = serde_json::to_string(&settings).map_err(err)?;
+    state.library.lock().set_setting(YT_KEY, &json).map_err(err)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct YtStatus {
+    ytdlp: Option<String>,
+    version: Option<String>,
+    ffmpeg: Option<String>,
+    js_runtime: Option<String>,
+}
+
+#[tauri::command]
+async fn yt_status(state: State<'_, AppState>) -> Res<YtStatus> {
+    let s = state.yt_settings();
+    let exe = ytdlp::find_ytdlp(Some(&s.ytdlp_path));
+    Ok(YtStatus {
+        version: exe.as_deref().and_then(ytdlp::version),
+        ytdlp: exe.map(|p| p.to_string_lossy().into()),
+        ffmpeg: ytdlp::find("ffmpeg").map(|p| p.to_string_lossy().into()),
+        js_runtime: ytdlp::find_js_runtime().map(|(n, _)| n),
+    })
+}
+
+/// Plays YouTube Music results; each track is fetched when its turn comes.
+#[tauri::command]
+fn yt_play(state: State<AppState>, tracks: Vec<YtTrack>, start: usize, album_artist: String) -> Res<()> {
+    if tracks.is_empty() {
+        return Err("Nothing to play".into());
+    }
+    let queue = tracks.iter().map(|t| yt_queue_track(t, &album_artist)).collect();
+    state.player.send(Command::Load { queue, start });
+    Ok(())
+}
+
+#[tauri::command]
+fn yt_enqueue(state: State<AppState>, tracks: Vec<YtTrack>, album_artist: String, next: bool) {
+    let tracks = tracks.iter().map(|t| yt_queue_track(t, &album_artist)).collect();
+    state.player.send(Command::Enqueue { tracks, next });
+}
+
+#[tauri::command]
 fn player_state(state: State<AppState>) -> PlayerState {
     state.player.state()
 }
@@ -387,6 +605,9 @@ pub fn run() {
 
             let handle = app.handle().clone();
             let played_handle = app.handle().clone();
+            let resolve_handle = app.handle().clone();
+            let yt_cache = cache_dir.join("youtube");
+            prune_cache(&yt_cache);
             let player = Player::spawn(
                 Box::new(move |s: &PlayerState| {
                     let _ = handle.emit("player-state", s);
@@ -399,6 +620,7 @@ pub fn run() {
                     }
                     let _ = played_handle.emit("track-played", t.id);
                 }),
+                Box::new(move |t: &Track| resolve_youtube(&resolve_handle, &yt_cache, t)),
             );
 
             app.manage(AppState {
@@ -407,6 +629,8 @@ pub fn run() {
                 covers: CoverCache::new(cache_dir.join("covers")),
                 player,
                 scanning: Arc::new(AtomicBool::new(false)),
+                yt: YtClient::new(),
+                downloader: Downloader::new(Arc::new(AppHost { app: app.handle().clone() })),
             });
 
             // Pick up changes made while the app was closed.
@@ -444,6 +668,20 @@ pub fn run() {
             remove_from_queue,
             move_in_queue,
             clear_queue,
+            yt_search,
+            yt_album,
+            yt_artist,
+            yt_download,
+            yt_download_album,
+            yt_downloads,
+            library_youtube_ids,
+            yt_retry_failed,
+            yt_clear_finished,
+            yt_settings,
+            set_yt_settings,
+            yt_status,
+            yt_play,
+            yt_enqueue,
             toggle_pause,
             next_track,
             previous_track,

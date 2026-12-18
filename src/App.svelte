@@ -17,6 +17,9 @@
   import PlaylistsPage from './components/PlaylistsPage.svelte';
   import SmartPage from './components/SmartPage.svelte';
   import SettingsPage from './components/SettingsPage.svelte';
+  import YouTubePage from './components/YouTubePage.svelte';
+  import YtAlbumPage from './components/YtAlbumPage.svelte';
+  import YtArtistPage from './components/YtArtistPage.svelte';
   import Placeholder from './components/Placeholder.svelte';
 
   let content = $state<HTMLElement>();
@@ -70,8 +73,14 @@
           <PlaylistsPage id={app.route.id} />
         {:else if app.route.page === 'smart'}
           <SmartPage kind={app.route.kind} />
+        {:else if app.route.page === 'yt'}
+          <YouTubePage q={app.route.q} tab={app.route.tab} />
+        {:else if app.route.page === 'ytAlbum'}
+          {#key app.route.id}<YtAlbumPage id={app.route.id} />{/key}
+        {:else if app.route.page === 'ytArtist'}
+          {#key app.route.id}<YtArtistPage id={app.route.id} />{/key}
         {:else if app.route.page === 'settings'}
-          <SettingsPage />
+          <SettingsPage section={app.route.section} />
         {:else}
           <Placeholder name={app.route.name} />
         {/if}

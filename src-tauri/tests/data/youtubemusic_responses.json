@@ -1,0 +1,3080 @@
+{
+ "songs": {
+  "contents": {
+   "tabbedSearchResultsRenderer": {
+    "tabs": [
+     {
+      "tabRenderer": {
+       "title": "YT Music",
+       "selected": true,
+       "content": {
+        "sectionListRenderer": {
+         "contents": [
+          {
+           "musicShelfRenderer": {
+            "title": {
+             "runs": [
+              {
+               "text": "Songs"
+              }
+             ]
+            },
+            "contents": [
+             {
+              "musicResponsiveListItemRenderer": {
+               "thumbnail": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/N55arCGj69gtw6thXK8JUPisxoVYiwuIEQ7I6SGlkEyNcSJ7xIWPe76Vuu1SiUqRyx5w9qvR_zV8fV3CWQ=w120-h120-l90-rj",
+                    "width": 120,
+                    "height": 120
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+                }
+               },
+               "overlay": {
+                "musicItemThumbnailOverlayRenderer": {
+                 "background": {
+                  "verticalGradient": {
+                   "gradientLayerColors": [
+                    "3422552064",
+                    "3422552064"
+                   ]
+                  }
+                 },
+                 "content": {
+                  "musicPlayButtonRenderer": {
+                   "playNavigationEndpoint": {
+                    "watchEndpoint": {
+                     "videoId": "4D7u5KF7SP8"
+                    }
+                   },
+                   "playIcon": {
+                    "iconType": "PLAY_ARROW"
+                   },
+                   "pauseIcon": {
+                    "iconType": "PAUSE"
+                   },
+                   "iconColor": 4294967295,
+                   "backgroundColor": 0,
+                   "activeBackgroundColor": 0,
+                   "loadingIndicatorColor": 14745645,
+                   "playingIcon": {
+                    "iconType": "VOLUME_UP"
+                   },
+                   "iconLoadingColor": 0,
+                   "activeScaleFactor": 1,
+                   "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                   "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                   "accessibilityPlayData": {},
+                   "accessibilityPauseData": {}
+                  }
+                 },
+                 "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+                }
+               },
+               "flexColumns": [
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Get Lucky (feat. Pharrell Williams and Nile Rodgers)",
+                     "navigationEndpoint": {
+                      "watchEndpoint": {
+                       "videoId": "4D7u5KF7SP8"
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Daft Punk",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                      }
+                     }
+                    },
+                    {
+                     "text": ", "
+                    },
+                    {
+                     "text": "Pharrell Williams",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "UCJw8VyO6e3v6S0327AsgwcQ"
+                      }
+                     }
+                    },
+                    {
+                     "text": " & "
+                    },
+                    {
+                     "text": "Nile Rodgers",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "UCThde8ccpEr6sP8dIHZ-ceQ"
+                      }
+                     }
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "Random Access Memories",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "MPREb_K8qWMWVqXGi"
+                      }
+                     }
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "6:10"
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "1.9B plays"
+                    }
+                   ]
+                  }
+                 }
+                }
+               ]
+              }
+             },
+             {
+              "musicResponsiveListItemRenderer": {
+               "thumbnail": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/KWKJfEfasVPd53ha--VXKCrjQPtCYMbjtTAg25IhmODgYDud5bqPgZXwzaLY4Mhq1MTEjjvyFRbLSuw=w120-h120-l90-rj",
+                    "width": 120,
+                    "height": 120
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+                }
+               },
+               "overlay": {
+                "musicItemThumbnailOverlayRenderer": {
+                 "background": {
+                  "verticalGradient": {
+                   "gradientLayerColors": [
+                    "3422552064",
+                    "3422552064"
+                   ]
+                  }
+                 },
+                 "content": {
+                  "musicPlayButtonRenderer": {
+                   "playNavigationEndpoint": {
+                    "watchEndpoint": {
+                     "videoId": "qe8Q7mjxjig"
+                    }
+                   },
+                   "playIcon": {
+                    "iconType": "PLAY_ARROW"
+                   },
+                   "pauseIcon": {
+                    "iconType": "PAUSE"
+                   },
+                   "iconColor": 4294967295,
+                   "backgroundColor": 0,
+                   "activeBackgroundColor": 0,
+                   "loadingIndicatorColor": 14745645,
+                   "playingIcon": {
+                    "iconType": "VOLUME_UP"
+                   },
+                   "iconLoadingColor": 0,
+                   "activeScaleFactor": 1,
+                   "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                   "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                   "accessibilityPlayData": {},
+                   "accessibilityPauseData": {}
+                  }
+                 },
+                 "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+                }
+               },
+               "flexColumns": [
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Veridis Quo",
+                     "navigationEndpoint": {
+                      "watchEndpoint": {
+                       "videoId": "qe8Q7mjxjig"
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Daft Punk",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                      }
+                     }
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "Something About Us (Love Theme from Interstella)",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "MPREb_DYSzDJvUSDu"
+                      }
+                     }
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "5:46"
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "115M plays"
+                    }
+                   ]
+                  }
+                 }
+                }
+               ]
+              }
+             },
+             {
+              "musicResponsiveListItemRenderer": {
+               "thumbnail": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/CKcY6MVN_MnyWC-0gqX8kDUv4KpTzsONIpk6XbU-Yetasvfhxk2czEaIjjvknPD2DZb01WMtYv3-ZIncLw=w120-h120-l90-rj",
+                    "width": 120,
+                    "height": 120
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+                }
+               },
+               "overlay": {
+                "musicItemThumbnailOverlayRenderer": {
+                 "background": {
+                  "verticalGradient": {
+                   "gradientLayerColors": [
+                    "3422552064",
+                    "3422552064"
+                   ]
+                  }
+                 },
+                 "content": {
+                  "musicPlayButtonRenderer": {
+                   "playNavigationEndpoint": {
+                    "watchEndpoint": {
+                     "videoId": "UK6VD-xzfB8"
+                    }
+                   },
+                   "playIcon": {
+                    "iconType": "PLAY_ARROW"
+                   },
+                   "pauseIcon": {
+                    "iconType": "PAUSE"
+                   },
+                   "iconColor": 4294967295,
+                   "backgroundColor": 0,
+                   "activeBackgroundColor": 0,
+                   "loadingIndicatorColor": 14745645,
+                   "playingIcon": {
+                    "iconType": "VOLUME_UP"
+                   },
+                   "iconLoadingColor": 0,
+                   "activeScaleFactor": 1,
+                   "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                   "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                   "accessibilityPlayData": {},
+                   "accessibilityPauseData": {}
+                  }
+                 },
+                 "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+                }
+               },
+               "flexColumns": [
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Get Lucky",
+                     "navigationEndpoint": {
+                      "watchEndpoint": {
+                       "videoId": "UK6VD-xzfB8"
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Franklin"
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "Dance",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "MPREb_1QxkYD6zKiG"
+                      }
+                     }
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "3:41"
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "292 plays"
+                    }
+                   ]
+                  }
+                 }
+                }
+               ]
+              }
+             }
+            ],
+            "shelfDivider": {
+             "musicShelfDividerRenderer": {
+              "hidden": true
+             }
+            }
+           }
+          }
+         ],
+         "header": {}
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ "albums": {
+  "contents": {
+   "tabbedSearchResultsRenderer": {
+    "tabs": [
+     {
+      "tabRenderer": {
+       "title": "YT Music",
+       "selected": true,
+       "content": {
+        "sectionListRenderer": {
+         "contents": [
+          {
+           "musicShelfRenderer": {
+            "title": {
+             "runs": [
+              {
+               "text": "Albums"
+              }
+             ]
+            },
+            "contents": [
+             {
+              "musicResponsiveListItemRenderer": {
+               "thumbnail": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/N55arCGj69gtw6thXK8JUPisxoVYiwuIEQ7I6SGlkEyNcSJ7xIWPe76Vuu1SiUqRyx5w9qvR_zV8fV3CWQ=w544-h544-l90-rj",
+                    "width": 544,
+                    "height": 544
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+                }
+               },
+               "overlay": {
+                "musicItemThumbnailOverlayRenderer": {
+                 "background": {
+                  "verticalGradient": {
+                   "gradientLayerColors": [
+                    "3422552064",
+                    "3422552064"
+                   ]
+                  }
+                 },
+                 "content": {
+                  "musicPlayButtonRenderer": {
+                   "playNavigationEndpoint": {},
+                   "playIcon": {
+                    "iconType": "PLAY_ARROW"
+                   },
+                   "pauseIcon": {
+                    "iconType": "PAUSE"
+                   },
+                   "iconColor": 4294967295,
+                   "backgroundColor": 0,
+                   "activeBackgroundColor": 0,
+                   "loadingIndicatorColor": 14745645,
+                   "playingIcon": {
+                    "iconType": "VOLUME_UP"
+                   },
+                   "iconLoadingColor": 0,
+                   "activeScaleFactor": 1,
+                   "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                   "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                   "accessibilityPlayData": {},
+                   "accessibilityPauseData": {}
+                  }
+                 },
+                 "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+                }
+               },
+               "flexColumns": [
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Random Access Memories"
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Album"
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "Daft Punk",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                      }
+                     }
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "2013"
+                    }
+                   ]
+                  }
+                 }
+                }
+               ],
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_K8qWMWVqXGi"
+                }
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemRenderer": {
+               "thumbnail": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/qrY7xjdjqL0FEneZKHk845JeeFjdWOgexUa_BhsUxskJ2iflhzpbofqGJZBcPHDGU9JjoZflE4yn3P74=w544-h544-l90-rj",
+                    "width": 544,
+                    "height": 544
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+                }
+               },
+               "overlay": {
+                "musicItemThumbnailOverlayRenderer": {
+                 "background": {
+                  "verticalGradient": {
+                   "gradientLayerColors": [
+                    "3422552064",
+                    "3422552064"
+                   ]
+                  }
+                 },
+                 "content": {
+                  "musicPlayButtonRenderer": {
+                   "playNavigationEndpoint": {},
+                   "playIcon": {
+                    "iconType": "PLAY_ARROW"
+                   },
+                   "pauseIcon": {
+                    "iconType": "PAUSE"
+                   },
+                   "iconColor": 4294967295,
+                   "backgroundColor": 0,
+                   "activeBackgroundColor": 0,
+                   "loadingIndicatorColor": 14745645,
+                   "playingIcon": {
+                    "iconType": "VOLUME_UP"
+                   },
+                   "iconLoadingColor": 0,
+                   "activeScaleFactor": 1,
+                   "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                   "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                   "accessibilityPlayData": {},
+                   "accessibilityPauseData": {}
+                  }
+                 },
+                 "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+                }
+               },
+               "flexColumns": [
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Discovery"
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Album"
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "Daft Punk",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                      }
+                     }
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "2001"
+                    }
+                   ]
+                  }
+                 }
+                }
+               ],
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_7ltM34kr0mH"
+                }
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemRenderer": {
+               "thumbnail": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/WcxKKKOBAyf3a4qI8N2FjOyylr6Th1wDdoofTEO3rDw5kmjI-DF2h0hPJeGURrCqPCs9BIhJAQj3f10=w544-h544-l90-rj",
+                    "width": 544,
+                    "height": 544
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+                }
+               },
+               "overlay": {
+                "musicItemThumbnailOverlayRenderer": {
+                 "background": {
+                  "verticalGradient": {
+                   "gradientLayerColors": [
+                    "3422552064",
+                    "3422552064"
+                   ]
+                  }
+                 },
+                 "content": {
+                  "musicPlayButtonRenderer": {
+                   "playNavigationEndpoint": {},
+                   "playIcon": {
+                    "iconType": "PLAY_ARROW"
+                   },
+                   "pauseIcon": {
+                    "iconType": "PAUSE"
+                   },
+                   "iconColor": 4294967295,
+                   "backgroundColor": 0,
+                   "activeBackgroundColor": 0,
+                   "loadingIndicatorColor": 14745645,
+                   "playingIcon": {
+                    "iconType": "VOLUME_UP"
+                   },
+                   "iconLoadingColor": 0,
+                   "activeScaleFactor": 1,
+                   "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                   "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                   "accessibilityPlayData": {},
+                   "accessibilityPauseData": {}
+                  }
+                 },
+                 "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+                }
+               },
+               "flexColumns": [
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Alive 2007"
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Album"
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "Daft Punk",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                      }
+                     }
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "2007"
+                    }
+                   ]
+                  }
+                 }
+                }
+               ],
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_CtOaObihCXA"
+                }
+               }
+              }
+             }
+            ],
+            "shelfDivider": {
+             "musicShelfDividerRenderer": {
+              "hidden": true
+             }
+            }
+           }
+          }
+         ],
+         "header": {}
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ "artists": {
+  "contents": {
+   "tabbedSearchResultsRenderer": {
+    "tabs": [
+     {
+      "tabRenderer": {
+       "title": "YT Music",
+       "selected": true,
+       "content": {
+        "sectionListRenderer": {
+         "contents": [
+          {
+           "musicShelfRenderer": {
+            "title": {
+             "runs": [
+              {
+               "text": "Artists"
+              }
+             ]
+            },
+            "contents": [
+             {
+              "musicResponsiveListItemRenderer": {
+               "thumbnail": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://lh3.googleusercontent.com/qLhu6Py_4_xoBsoubKQsXlhOQGqU9YU1ZRAbFusF0LlrPkXbbpu7bEh-k_ZtE4JwLgubvucAQqcK1hRk=w120-h120-p-l90-rj",
+                    "width": 120,
+                    "height": 120
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_CIRCLE",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+                }
+               },
+               "flexColumns": [
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Daft Punk"
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Artist"
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "74.8M monthly audience"
+                    }
+                   ]
+                  }
+                 }
+                }
+               ],
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                }
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemRenderer": {
+               "thumbnail": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://lh3.googleusercontent.com/U-SAmNOu4TynE818gLCfKsuHZ0U5YNEtO9mrjSI9WCCKERs98LzrCal5kajBBTQNwdcisoB2Bn-pHp4=w120-h120-p-l90-rj",
+                    "width": 120,
+                    "height": 120
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_CIRCLE",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+                }
+               },
+               "flexColumns": [
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "The Weeknd"
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Artist"
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "260M monthly audience"
+                    }
+                   ]
+                  }
+                 }
+                }
+               ],
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UClYV6hHlupm_S_ObS1W-DYw"
+                }
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemRenderer": {
+               "thumbnail": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/3Yd_Jbi64HiwBXOiL6Zpk_tnTtjREI2Ct77MvoD5vHLjY_v1lproDZlALV09Z8nJq5cRn7h990btV2Gc=w120-h120-p-l90-rj",
+                    "width": 120,
+                    "height": 120
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_CIRCLE",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+                }
+               },
+               "flexColumns": [
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Kavinsky"
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Artist"
+                    },
+                    {
+                     "text": " \u2022 "
+                    },
+                    {
+                     "text": "5.76M monthly audience"
+                    }
+                   ]
+                  }
+                 }
+                }
+               ],
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UC3V5kzHK2r4rbbXlf4OpFmw"
+                }
+               }
+              }
+             }
+            ],
+            "shelfDivider": {
+             "musicShelfDividerRenderer": {
+              "hidden": true
+             }
+            }
+           }
+          }
+         ],
+         "header": {}
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ "album": {
+  "contents": {
+   "twoColumnBrowseResultsRenderer": {
+    "secondaryContents": {
+     "sectionListRenderer": {
+      "contents": [
+       {
+        "musicShelfRenderer": {
+         "contents": [
+          {
+           "musicResponsiveListItemRenderer": {
+            "overlay": {
+             "musicItemThumbnailOverlayRenderer": {
+              "background": {
+               "verticalGradient": {
+                "gradientLayerColors": [
+                 "0",
+                 "0"
+                ]
+               }
+              },
+              "content": {
+               "musicPlayButtonRenderer": {
+                "playNavigationEndpoint": {
+                 "watchEndpoint": {
+                  "videoId": "IluRBvnYMoY",
+                  "index": 0,
+                  "playlistSetVideoId": "4232F05726C4D7B3"
+                 }
+                },
+                "playIcon": {
+                 "iconType": "PLAY_ARROW"
+                },
+                "pauseIcon": {
+                 "iconType": "PAUSE"
+                },
+                "iconColor": 4294967295,
+                "backgroundColor": 0,
+                "activeBackgroundColor": 0,
+                "loadingIndicatorColor": 14745645,
+                "playingIcon": {
+                 "iconType": "VOLUME_UP"
+                },
+                "iconLoadingColor": 0,
+                "activeScaleFactor": 1,
+                "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                "accessibilityPlayData": {},
+                "accessibilityPauseData": {}
+               }
+              },
+              "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+             }
+            },
+            "flexColumns": [
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Give Life Back to Music",
+                  "navigationEndpoint": {
+                   "watchEndpoint": {
+                    "videoId": "IluRBvnYMoY"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Daft Punk",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "55M plays"
+                 }
+                ]
+               }
+              }
+             }
+            ],
+            "fixedColumns": [
+             {
+              "musicResponsiveListItemFixedColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "4:36"
+                 }
+                ]
+               },
+               "size": "MUSIC_RESPONSIVE_LIST_ITEM_FIXED_COLUMN_SIZE_SMALL"
+              }
+             }
+            ],
+            "index": {
+             "runs": [
+              {
+               "text": "1"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "musicResponsiveListItemRenderer": {
+            "overlay": {
+             "musicItemThumbnailOverlayRenderer": {
+              "background": {
+               "verticalGradient": {
+                "gradientLayerColors": [
+                 "0",
+                 "0"
+                ]
+               }
+              },
+              "content": {
+               "musicPlayButtonRenderer": {
+                "playNavigationEndpoint": {
+                 "watchEndpoint": {
+                  "videoId": "ajGKWk0auOc",
+                  "index": 1,
+                  "playlistSetVideoId": "31034754E35BA2E2"
+                 }
+                },
+                "playIcon": {
+                 "iconType": "PLAY_ARROW"
+                },
+                "pauseIcon": {
+                 "iconType": "PAUSE"
+                },
+                "iconColor": 4294967295,
+                "backgroundColor": 0,
+                "activeBackgroundColor": 0,
+                "loadingIndicatorColor": 14745645,
+                "playingIcon": {
+                 "iconType": "VOLUME_UP"
+                },
+                "iconLoadingColor": 0,
+                "activeScaleFactor": 1,
+                "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                "accessibilityPlayData": {},
+                "accessibilityPauseData": {}
+               }
+              },
+              "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+             }
+            },
+            "flexColumns": [
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "The Game of Love",
+                  "navigationEndpoint": {
+                   "watchEndpoint": {
+                    "videoId": "ajGKWk0auOc"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Daft Punk",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "28M plays"
+                 }
+                ]
+               }
+              }
+             }
+            ],
+            "fixedColumns": [
+             {
+              "musicResponsiveListItemFixedColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "5:23"
+                 }
+                ]
+               },
+               "size": "MUSIC_RESPONSIVE_LIST_ITEM_FIXED_COLUMN_SIZE_SMALL"
+              }
+             }
+            ],
+            "index": {
+             "runs": [
+              {
+               "text": "2"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "musicResponsiveListItemRenderer": {
+            "overlay": {
+             "musicItemThumbnailOverlayRenderer": {
+              "background": {
+               "verticalGradient": {
+                "gradientLayerColors": [
+                 "0",
+                 "0"
+                ]
+               }
+              },
+              "content": {
+               "musicPlayButtonRenderer": {
+                "playNavigationEndpoint": {
+                 "watchEndpoint": {
+                  "videoId": "zhl-Cs1-sG4",
+                  "index": 2,
+                  "playlistSetVideoId": "B6B76F2D1F63D719"
+                 }
+                },
+                "playIcon": {
+                 "iconType": "PLAY_ARROW"
+                },
+                "pauseIcon": {
+                 "iconType": "PAUSE"
+                },
+                "iconColor": 4294967295,
+                "backgroundColor": 0,
+                "activeBackgroundColor": 0,
+                "loadingIndicatorColor": 14745645,
+                "playingIcon": {
+                 "iconType": "VOLUME_UP"
+                },
+                "iconLoadingColor": 0,
+                "activeScaleFactor": 1,
+                "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                "accessibilityPlayData": {},
+                "accessibilityPauseData": {}
+               }
+              },
+              "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+             }
+            },
+            "flexColumns": [
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Giorgio by Moroder",
+                  "navigationEndpoint": {
+                   "watchEndpoint": {
+                    "videoId": "zhl-Cs1-sG4"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Daft Punk",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "97M plays"
+                 }
+                ]
+               }
+              }
+             }
+            ],
+            "fixedColumns": [
+             {
+              "musicResponsiveListItemFixedColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "9:05"
+                 }
+                ]
+               },
+               "size": "MUSIC_RESPONSIVE_LIST_ITEM_FIXED_COLUMN_SIZE_SMALL"
+              }
+             }
+            ],
+            "index": {
+             "runs": [
+              {
+               "text": "3"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "musicResponsiveListItemRenderer": {
+            "overlay": {
+             "musicItemThumbnailOverlayRenderer": {
+              "background": {
+               "verticalGradient": {
+                "gradientLayerColors": [
+                 "0",
+                 "0"
+                ]
+               }
+              },
+              "content": {
+               "musicPlayButtonRenderer": {
+                "playNavigationEndpoint": {
+                 "watchEndpoint": {
+                  "videoId": "WLa3JlGANuU",
+                  "index": 3,
+                  "playlistSetVideoId": "E2AEDE1894F95776"
+                 }
+                },
+                "playIcon": {
+                 "iconType": "PLAY_ARROW"
+                },
+                "pauseIcon": {
+                 "iconType": "PAUSE"
+                },
+                "iconColor": 4294967295,
+                "backgroundColor": 0,
+                "activeBackgroundColor": 0,
+                "loadingIndicatorColor": 14745645,
+                "playingIcon": {
+                 "iconType": "VOLUME_UP"
+                },
+                "iconLoadingColor": 0,
+                "activeScaleFactor": 1,
+                "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                "accessibilityPlayData": {},
+                "accessibilityPauseData": {}
+               }
+              },
+              "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+             }
+            },
+            "flexColumns": [
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Within",
+                  "navigationEndpoint": {
+                   "watchEndpoint": {
+                    "videoId": "WLa3JlGANuU"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Daft Punk",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "42M plays"
+                 }
+                ]
+               }
+              }
+             }
+            ],
+            "fixedColumns": [
+             {
+              "musicResponsiveListItemFixedColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "3:49"
+                 }
+                ]
+               },
+               "size": "MUSIC_RESPONSIVE_LIST_ITEM_FIXED_COLUMN_SIZE_SMALL"
+              }
+             }
+            ],
+            "index": {
+             "runs": [
+              {
+               "text": "4"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "musicResponsiveListItemRenderer": {
+            "overlay": {
+             "musicItemThumbnailOverlayRenderer": {
+              "background": {
+               "verticalGradient": {
+                "gradientLayerColors": [
+                 "0",
+                 "0"
+                ]
+               }
+              },
+              "content": {
+               "musicPlayButtonRenderer": {
+                "playNavigationEndpoint": {
+                 "watchEndpoint": {
+                  "videoId": "a5uQMwRMHcs",
+                  "index": 4,
+                  "playlistSetVideoId": "8FCC5998D3BF47A7"
+                 }
+                },
+                "playIcon": {
+                 "iconType": "PLAY_ARROW"
+                },
+                "pauseIcon": {
+                 "iconType": "PAUSE"
+                },
+                "iconColor": 4294967295,
+                "backgroundColor": 0,
+                "activeBackgroundColor": 0,
+                "loadingIndicatorColor": 14745645,
+                "playingIcon": {
+                 "iconType": "VOLUME_UP"
+                },
+                "iconLoadingColor": 0,
+                "activeScaleFactor": 1,
+                "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                "accessibilityPlayData": {},
+                "accessibilityPauseData": {}
+               }
+              },
+              "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+             }
+            },
+            "flexColumns": [
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Instant Crush (feat. Julian Casablancas)",
+                  "navigationEndpoint": {
+                   "watchEndpoint": {
+                    "videoId": "a5uQMwRMHcs"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Daft Punk",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                   }
+                  }
+                 },
+                 {
+                  "text": " & "
+                 },
+                 {
+                  "text": "Julian Casablancas",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCWhpbdGLnR8XtXLr0yl2nYA"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "1.2B plays"
+                 }
+                ]
+               }
+              }
+             }
+            ],
+            "fixedColumns": [
+             {
+              "musicResponsiveListItemFixedColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "5:38"
+                 }
+                ]
+               },
+               "size": "MUSIC_RESPONSIVE_LIST_ITEM_FIXED_COLUMN_SIZE_SMALL"
+              }
+             }
+            ],
+            "index": {
+             "runs": [
+              {
+               "text": "5"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "musicResponsiveListItemRenderer": {
+            "overlay": {
+             "musicItemThumbnailOverlayRenderer": {
+              "background": {
+               "verticalGradient": {
+                "gradientLayerColors": [
+                 "0",
+                 "0"
+                ]
+               }
+              },
+              "content": {
+               "musicPlayButtonRenderer": {
+                "playNavigationEndpoint": {
+                 "watchEndpoint": {
+                  "videoId": "NF-kLy44Hls",
+                  "index": 5,
+                  "playlistSetVideoId": "0D936CA4B106D742"
+                 }
+                },
+                "playIcon": {
+                 "iconType": "PLAY_ARROW"
+                },
+                "pauseIcon": {
+                 "iconType": "PAUSE"
+                },
+                "iconColor": 4294967295,
+                "backgroundColor": 0,
+                "activeBackgroundColor": 0,
+                "loadingIndicatorColor": 14745645,
+                "playingIcon": {
+                 "iconType": "VOLUME_UP"
+                },
+                "iconLoadingColor": 0,
+                "activeScaleFactor": 1,
+                "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                "accessibilityPlayData": {},
+                "accessibilityPauseData": {}
+               }
+              },
+              "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+             }
+            },
+            "flexColumns": [
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Lose Yourself to Dance (feat. Pharrell Williams)",
+                  "navigationEndpoint": {
+                   "watchEndpoint": {
+                    "videoId": "NF-kLy44Hls"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "Daft Punk",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                   }
+                  }
+                 },
+                 {
+                  "text": " & "
+                 },
+                 {
+                  "text": "Pharrell Williams",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCJw8VyO6e3v6S0327AsgwcQ"
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "musicResponsiveListItemFlexColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "392M plays"
+                 }
+                ]
+               }
+              }
+             }
+            ],
+            "fixedColumns": [
+             {
+              "musicResponsiveListItemFixedColumnRenderer": {
+               "text": {
+                "runs": [
+                 {
+                  "text": "5:54"
+                 }
+                ]
+               },
+               "size": "MUSIC_RESPONSIVE_LIST_ITEM_FIXED_COLUMN_SIZE_SMALL"
+              }
+             }
+            ],
+            "index": {
+             "runs": [
+              {
+               "text": "6"
+              }
+             ]
+            }
+           }
+          }
+         ],
+         "shelfDivider": {
+          "musicShelfDividerRenderer": {
+           "hidden": true
+          }
+         },
+         "contentsMultiSelectable": true
+        }
+       },
+       {
+        "musicCarouselShelfRenderer": {
+         "header": {
+          "musicCarouselShelfBasicHeaderRenderer": {
+           "title": {
+            "runs": [
+             {
+              "text": "Other versions"
+             }
+            ]
+           },
+           "headerStyle": "MUSIC_CAROUSEL_SHELF_BASIC_HEADER_STYLE_DEFAULT"
+          }
+         },
+         "contents": [
+          {
+           "musicTwoRowItemRenderer": {
+            "thumbnailRenderer": {
+             "musicThumbnailRenderer": {
+              "thumbnail": {
+               "thumbnails": [
+                {
+                 "url": "https://yt3.googleusercontent.com/R5gMfIj_BHfnfJv_X24gjqUskPT9gwonal56ydS9bIkxsHxaaebzNwHjbIruM54pvcMwcI9PpTJpYPAJ=w544-h544-l90-rj",
+                 "width": 544,
+                 "height": 544
+                }
+               ]
+              },
+              "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+              "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+             }
+            },
+            "title": {
+             "runs": [
+              {
+               "text": "Random Access Memories (10th Anniversary Edition)",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_eMBjPmWySjR"
+                }
+               }
+              }
+             ]
+            },
+            "subtitle": {
+             "runs": [
+              {
+               "text": "Album"
+              },
+              {
+               "text": " \u2022 "
+              },
+              {
+               "text": "Daft Punk",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                }
+               }
+              }
+             ]
+            },
+            "navigationEndpoint": {
+             "browseEndpoint": {
+              "browseId": "MPREb_eMBjPmWySjR"
+             }
+            }
+           }
+          }
+         ]
+        }
+       },
+       {
+        "musicCarouselShelfRenderer": {
+         "header": {
+          "musicCarouselShelfBasicHeaderRenderer": {
+           "title": {
+            "runs": [
+             {
+              "text": "Releases for you"
+             }
+            ]
+           },
+           "headerStyle": "MUSIC_CAROUSEL_SHELF_BASIC_HEADER_STYLE_DEFAULT"
+          }
+         },
+         "contents": [
+          {
+           "musicTwoRowItemRenderer": {
+            "thumbnailRenderer": {
+             "musicThumbnailRenderer": {
+              "thumbnail": {
+               "thumbnails": [
+                {
+                 "url": "https://yt3.googleusercontent.com/KXrvyOaSOyhqwPMB-GIKJudOfEkVr1a96b7gjRHwlacaXPks0buUf3zV7cYXI7yJ3tDHwviqZSzDJ6c=w544-h544-l90-rj",
+                 "width": 544,
+                 "height": 544
+                }
+               ]
+              },
+              "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+              "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+             }
+            },
+            "title": {
+             "runs": [
+              {
+               "text": "Automaton",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_pqcBAF3GjrV"
+                }
+               }
+              }
+             ]
+            },
+            "subtitle": {
+             "runs": [
+              {
+               "text": "Album"
+              },
+              {
+               "text": " \u2022 "
+              },
+              {
+               "text": "Jamiroquai",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UCUm5pe2-OfQVofZEQGuYGHg"
+                }
+               }
+              }
+             ]
+            },
+            "navigationEndpoint": {
+             "browseEndpoint": {
+              "browseId": "MPREb_pqcBAF3GjrV"
+             }
+            }
+           }
+          },
+          {
+           "musicTwoRowItemRenderer": {
+            "thumbnailRenderer": {
+             "musicThumbnailRenderer": {
+              "thumbnail": {
+               "thumbnails": [
+                {
+                 "url": "https://yt3.googleusercontent.com/tgd7-IsBrQDftMARWjKXHMLimjB6B3igE1lddbh5lx4FUtPVw3jHD1iI-DwSdiKJcWIs3KVrolG7jxMq=w544-h544-l90-rj",
+                 "width": 544,
+                 "height": 544
+                }
+               ]
+              },
+              "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+              "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+             }
+            },
+            "title": {
+             "runs": [
+              {
+               "text": "Travelling Without Moving",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_muHkfVVTBTA"
+                }
+               }
+              }
+             ]
+            },
+            "subtitle": {
+             "runs": [
+              {
+               "text": "Album"
+              },
+              {
+               "text": " \u2022 "
+              },
+              {
+               "text": "Jamiroquai",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UCUm5pe2-OfQVofZEQGuYGHg"
+                }
+               }
+              }
+             ]
+            },
+            "navigationEndpoint": {
+             "browseEndpoint": {
+              "browseId": "MPREb_muHkfVVTBTA"
+             }
+            }
+           }
+          },
+          {
+           "musicTwoRowItemRenderer": {
+            "thumbnailRenderer": {
+             "musicThumbnailRenderer": {
+              "thumbnail": {
+               "thumbnails": [
+                {
+                 "url": "https://yt3.googleusercontent.com/T_CCFyy8IntC1M33OpmAsj0Q8B0KM_4jhVZ7VY8sSev8eC975UzwgISOS74WjUQJk3zyz50nQchs7Emf=w544-h544-l90-rj",
+                 "width": 544,
+                 "height": 544
+                }
+               ]
+              },
+              "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+              "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+             }
+            },
+            "title": {
+             "runs": [
+              {
+               "text": "Soft Power",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_bdiXSGvhZbX"
+                }
+               }
+              }
+             ]
+            },
+            "subtitle": {
+             "runs": [
+              {
+               "text": "Album"
+              },
+              {
+               "text": " \u2022 "
+              },
+              {
+               "text": "Ezra Feinberg",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UCFA7nmuyAcLNOFZD7I39r9g"
+                }
+               }
+              }
+             ]
+            },
+            "navigationEndpoint": {
+             "browseEndpoint": {
+              "browseId": "MPREb_bdiXSGvhZbX"
+             }
+            }
+           }
+          },
+          {
+           "musicTwoRowItemRenderer": {
+            "thumbnailRenderer": {
+             "musicThumbnailRenderer": {
+              "thumbnail": {
+               "thumbnails": [
+                {
+                 "url": "https://yt3.googleusercontent.com/J67cuSWAzGMlj8d9orcAZjPHsl8RWcXIXkT1d8mGmx9jmXPvXkYpFzuLnucmaqJwVMqxPlSq1GbqPeQy=w544-h544-l90-rj",
+                 "width": 544,
+                 "height": 544
+                }
+               ]
+              },
+              "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+              "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+             }
+            },
+            "title": {
+             "runs": [
+              {
+               "text": "Currents",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_AjwAqo5hI0U"
+                }
+               }
+              }
+             ]
+            },
+            "subtitle": {
+             "runs": [
+              {
+               "text": "Album"
+              },
+              {
+               "text": " \u2022 "
+              },
+              {
+               "text": "Tame Impala",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UCGz-eguN8tcic5kUG4s1ZgA"
+                }
+               }
+              }
+             ]
+            },
+            "navigationEndpoint": {
+             "browseEndpoint": {
+              "browseId": "MPREb_AjwAqo5hI0U"
+             }
+            }
+           }
+          },
+          {
+           "musicTwoRowItemRenderer": {
+            "thumbnailRenderer": {
+             "musicThumbnailRenderer": {
+              "thumbnail": {
+               "thumbnails": [
+                {
+                 "url": "https://yt3.googleusercontent.com/le8c4Yo95AVTVV2z4LYw0w4p3pLMZRcGlahduBGmcedkUc_HKnQf7oqfG0GJhsrJ5R8TtfTN_TktOAIksA=w544-h544-l90-rj",
+                 "width": 544,
+                 "height": 544
+                }
+               ]
+              },
+              "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+              "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+             }
+            },
+            "title": {
+             "runs": [
+              {
+               "text": "Ibiza Chilled, Vol. 2",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_Zp5DUV231RV"
+                }
+               }
+              }
+             ]
+            },
+            "subtitle": {
+             "runs": [
+              {
+               "text": "Album"
+              },
+              {
+               "text": " \u2022 "
+              },
+              {
+               "text": "Ibiza Chilled",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UCTJw4ADlEPrhEL0QKpp_R4w"
+                }
+               }
+              }
+             ]
+            },
+            "navigationEndpoint": {
+             "browseEndpoint": {
+              "browseId": "MPREb_Zp5DUV231RV"
+             }
+            }
+           }
+          },
+          {
+           "musicTwoRowItemRenderer": {
+            "thumbnailRenderer": {
+             "musicThumbnailRenderer": {
+              "thumbnail": {
+               "thumbnails": [
+                {
+                 "url": "https://yt3.googleusercontent.com/bxZTBpY7erVQlnSEarqeZlaDtIecqXKG2SUfatYuEdtiay85xd0N6AyFSaBBPIs7H_i0chNZGYPkbmc=w544-h544-l90-rj",
+                 "width": 544,
+                 "height": 544
+                }
+               ]
+              },
+              "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+              "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+             }
+            },
+            "title": {
+             "runs": [
+              {
+               "text": "Viva La Vida (Prospekt's March Edition)",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_GUhpJnhpfj0"
+                }
+               }
+              }
+             ]
+            },
+            "subtitle": {
+             "runs": [
+              {
+               "text": "Album"
+              },
+              {
+               "text": " \u2022 "
+              },
+              {
+               "text": "Coldplay",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UCIaFw5VBEK8qaW6nRpx_qnw"
+                }
+               }
+              }
+             ]
+            },
+            "navigationEndpoint": {
+             "browseEndpoint": {
+              "browseId": "MPREb_GUhpJnhpfj0"
+             }
+            }
+           }
+          }
+         ]
+        }
+       }
+      ]
+     }
+    },
+    "tabs": [
+     {
+      "tabRenderer": {
+       "content": {
+        "sectionListRenderer": {
+         "contents": [
+          {
+           "musicResponsiveHeaderRenderer": {
+            "thumbnail": {
+             "musicThumbnailRenderer": {
+              "thumbnail": {
+               "thumbnails": [
+                {
+                 "url": "https://yt3.googleusercontent.com/N55arCGj69gtw6thXK8JUPisxoVYiwuIEQ7I6SGlkEyNcSJ7xIWPe76Vuu1SiUqRyx5w9qvR_zV8fV3CWQ=w544-h544-l90-rj",
+                 "width": 544,
+                 "height": 544
+                }
+               ]
+              },
+              "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+              "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_UNSPECIFIED"
+             }
+            },
+            "title": {
+             "runs": [
+              {
+               "text": "Random Access Memories"
+              }
+             ]
+            },
+            "subtitle": {
+             "runs": [
+              {
+               "text": "Album"
+              },
+              {
+               "text": " \u2022 "
+              },
+              {
+               "text": "2013"
+              }
+             ]
+            },
+            "straplineTextOne": {
+             "runs": [
+              {
+               "text": "Daft Punk",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                }
+               }
+              }
+             ]
+            }
+           }
+          }
+         ]
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  "microformat": {
+   "microformatDataRenderer": {
+    "urlCanonical": "https://music.youtube.com/playlist?list=OLAK5uy_kNhM2yaBTOVwrcZJepB1C9P3-n5_Sfy5c",
+    "title": "Random Access Memories",
+    "thumbnail": {
+     "thumbnails": [
+      {
+       "url": "https://yt3.googleusercontent.com/N55arCGj69gtw6thXK8JUPisxoVYiwuIEQ7I6SGlkEyNcSJ7xIWPe76Vuu1SiUqRyx5w9qvR_zV8fV3CWQ=w544-h544-l90-rj",
+       "width": 544,
+       "height": 544
+      }
+     ]
+    },
+    "siteName": "YouTube Music",
+    "appName": "YouTube Music",
+    "androidPackage": "com.google.android.apps.youtube.music",
+    "iosAppStoreId": "1017492454",
+    "ogType": "music.album",
+    "urlApplinksWeb": "https://music.youtube.com/playlist?list=OLAK5uy_kNhM2yaBTOVwrcZJepB1C9P3-n5_Sfy5c&feature=applinks",
+    "urlApplinksIos": "vnd.youtube.music://music.youtube.com/playlist?list=OLAK5uy_kNhM2yaBTOVwrcZJepB1C9P3-n5_Sfy5c&feature=applinks",
+    "urlApplinksAndroid": "vnd.youtube.music://music.youtube.com/playlist?list=OLAK5uy_kNhM2yaBTOVwrcZJepB1C9P3-n5_Sfy5c&feature=applinks",
+    "urlTwitterIos": "vnd.youtube.music://music.youtube.com/playlist?list=OLAK5uy_kNhM2yaBTOVwrcZJepB1C9P3-n5_Sfy5c&feature=twitter-deep-link",
+    "urlTwitterAndroid": "vnd.youtube.music://music.youtube.com/playlist?list=OLAK5uy_kNhM2yaBTOVwrcZJepB1C9P3-n5_Sfy5c&feature=twitter-deep-link",
+    "twitterCardType": "summary",
+    "twitterSiteHandle": "@youtubemusic"
+   }
+  },
+  "background": {
+   "musicThumbnailRenderer": {
+    "thumbnail": {
+     "thumbnails": [
+      {
+       "url": "https://yt3.googleusercontent.com/N55arCGj69gtw6thXK8JUPisxoVYiwuIEQ7I6SGlkEyNcSJ7xIWPe76Vuu1SiUqRyx5w9qvR_zV8fV3CWQ=w544-h544-l90-rj",
+       "width": 544,
+       "height": 544
+      }
+     ]
+    },
+    "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+    "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_UNSPECIFIED"
+   }
+  }
+ },
+ "artist": {
+  "contents": {
+   "singleColumnBrowseResultsRenderer": {
+    "tabs": [
+     {
+      "tabRenderer": {
+       "endpoint": {
+        "browseEndpoint": {
+         "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+        }
+       },
+       "title": "Music",
+       "selected": true,
+       "content": {
+        "sectionListRenderer": {
+         "contents": [
+          {
+           "musicShelfRenderer": {
+            "title": {
+             "runs": [
+              {
+               "text": "Top songs",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "VLOLAK5uy_lNVBcjNtiCwq-n95uoxJ-Gd4vsfMkyZNs"
+                }
+               }
+              }
+             ]
+            },
+            "contents": [
+             {
+              "musicResponsiveListItemRenderer": {
+               "thumbnail": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/N55arCGj69gtw6thXK8JUPisxoVYiwuIEQ7I6SGlkEyNcSJ7xIWPe76Vuu1SiUqRyx5w9qvR_zV8fV3CWQ=w120-h120-l90-rj",
+                    "width": 120,
+                    "height": 120
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+                }
+               },
+               "overlay": {
+                "musicItemThumbnailOverlayRenderer": {
+                 "background": {
+                  "verticalGradient": {
+                   "gradientLayerColors": [
+                    "3422552064",
+                    "3422552064"
+                   ]
+                  }
+                 },
+                 "content": {
+                  "musicPlayButtonRenderer": {
+                   "playNavigationEndpoint": {
+                    "watchEndpoint": {
+                     "videoId": "khnokW3Mw24",
+                     "index": 0
+                    }
+                   },
+                   "playIcon": {
+                    "iconType": "PLAY_ARROW"
+                   },
+                   "pauseIcon": {
+                    "iconType": "PAUSE"
+                   },
+                   "iconColor": 4294967295,
+                   "backgroundColor": 0,
+                   "activeBackgroundColor": 0,
+                   "loadingIndicatorColor": 14745645,
+                   "playingIcon": {
+                    "iconType": "VOLUME_UP"
+                   },
+                   "iconLoadingColor": 0,
+                   "activeScaleFactor": 1,
+                   "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                   "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                   "accessibilityPlayData": {},
+                   "accessibilityPauseData": {}
+                  }
+                 },
+                 "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+                }
+               },
+               "flexColumns": [
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Instant Crush (feat. Julian Casablancas)",
+                     "navigationEndpoint": {
+                      "watchEndpoint": {
+                       "videoId": "khnokW3Mw24"
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Daft Punk",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                      }
+                     }
+                    },
+                    {
+                     "text": " & "
+                    },
+                    {
+                     "text": "Julian Casablancas",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "UCWhpbdGLnR8XtXLr0yl2nYA"
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "1.2B plays"
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Random Access Memories",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "MPREb_K8qWMWVqXGi"
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                }
+               ]
+              }
+             },
+             {
+              "musicResponsiveListItemRenderer": {
+               "thumbnail": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/HqegqT4tr2u0IsOqAmUgILJunBwHHkjl9s5L7t02ZFcGsRQpqKtmM7YlkeqzDdXi926mNvAn2UJu48s=w120-h120-l90-rj",
+                    "width": 120,
+                    "height": 120
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+                }
+               },
+               "overlay": {
+                "musicItemThumbnailOverlayRenderer": {
+                 "background": {
+                  "verticalGradient": {
+                   "gradientLayerColors": [
+                    "3422552064",
+                    "3422552064"
+                   ]
+                  }
+                 },
+                 "content": {
+                  "musicPlayButtonRenderer": {
+                   "playNavigationEndpoint": {
+                    "watchEndpoint": {
+                     "videoId": "Rgrt_8mXrK8",
+                     "index": 1
+                    }
+                   },
+                   "playIcon": {
+                    "iconType": "PLAY_ARROW"
+                   },
+                   "pauseIcon": {
+                    "iconType": "PAUSE"
+                   },
+                   "iconColor": 4294967295,
+                   "backgroundColor": 0,
+                   "activeBackgroundColor": 0,
+                   "loadingIndicatorColor": 14745645,
+                   "playingIcon": {
+                    "iconType": "VOLUME_UP"
+                   },
+                   "iconLoadingColor": 0,
+                   "activeScaleFactor": 1,
+                   "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                   "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                   "accessibilityPlayData": {},
+                   "accessibilityPauseData": {}
+                  }
+                 },
+                 "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+                }
+               },
+               "flexColumns": [
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Get Lucky (Radio Edit - feat. Pharrell Williams and Nile Rodgers)",
+                     "navigationEndpoint": {
+                      "watchEndpoint": {
+                       "videoId": "Rgrt_8mXrK8"
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Daft Punk",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                      }
+                     }
+                    },
+                    {
+                     "text": ", "
+                    },
+                    {
+                     "text": "Pharrell Williams",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "UCJw8VyO6e3v6S0327AsgwcQ"
+                      }
+                     }
+                    },
+                    {
+                     "text": " & "
+                    },
+                    {
+                     "text": "Nile Rodgers",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "UCThde8ccpEr6sP8dIHZ-ceQ"
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "1.9B plays"
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Get Lucky (Radio Edit - feat. Pharrell Williams and Nile Rodgers)",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "MPREb_yw4jv9byKCr"
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                }
+               ]
+              }
+             },
+             {
+              "musicResponsiveListItemRenderer": {
+               "thumbnail": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/_pY9BvNbeIpT2PUw_hQszOM3PZzmBRdi5uGNL8U6ZVE8AvApw7WqgMotzoGg7kk_ip8yj9VBkAJlgwv7_A=w120-h120-l90-rj",
+                    "width": 120,
+                    "height": 120
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+                }
+               },
+               "overlay": {
+                "musicItemThumbnailOverlayRenderer": {
+                 "background": {
+                  "verticalGradient": {
+                   "gradientLayerColors": [
+                    "3422552064",
+                    "3422552064"
+                   ]
+                  }
+                 },
+                 "content": {
+                  "musicPlayButtonRenderer": {
+                   "playNavigationEndpoint": {
+                    "watchEndpoint": {
+                     "videoId": "wU26xVT_vBU",
+                     "index": 2
+                    }
+                   },
+                   "playIcon": {
+                    "iconType": "PLAY_ARROW"
+                   },
+                   "pauseIcon": {
+                    "iconType": "PAUSE"
+                   },
+                   "iconColor": 4294967295,
+                   "backgroundColor": 0,
+                   "activeBackgroundColor": 0,
+                   "loadingIndicatorColor": 14745645,
+                   "playingIcon": {
+                    "iconType": "VOLUME_UP"
+                   },
+                   "iconLoadingColor": 0,
+                   "activeScaleFactor": 1,
+                   "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                   "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+                   "accessibilityPlayData": {},
+                   "accessibilityPauseData": {}
+                  }
+                 },
+                 "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+                }
+               },
+               "flexColumns": [
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "One More Time (Radio Edit)",
+                     "navigationEndpoint": {
+                      "watchEndpoint": {
+                       "videoId": "wU26xVT_vBU"
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "Daft Punk",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "UCRr1xG_2WIDs18a6cIiCxeA"
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "866M plays"
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                   "runs": [
+                    {
+                     "text": "One More Time",
+                     "navigationEndpoint": {
+                      "browseEndpoint": {
+                       "browseId": "MPREb_uWQeJO6Z53u"
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                }
+               ]
+              }
+             }
+            ],
+            "bottomText": {
+             "runs": [
+              {
+               "text": "Show all"
+              }
+             ]
+            },
+            "bottomEndpoint": {
+             "browseEndpoint": {
+              "browseId": "VLOLAK5uy_lNVBcjNtiCwq-n95uoxJ-Gd4vsfMkyZNs"
+             }
+            },
+            "shelfDivider": {
+             "musicShelfDividerRenderer": {
+              "hidden": true
+             }
+            }
+           }
+          },
+          {
+           "musicCarouselShelfRenderer": {
+            "header": {
+             "musicCarouselShelfBasicHeaderRenderer": {
+              "title": {
+               "runs": [
+                {
+                 "text": "Albums",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "MPADUCRr1xG_2WIDs18a6cIiCxeA"
+                  }
+                 }
+                }
+               ]
+              },
+              "headerStyle": "MUSIC_CAROUSEL_SHELF_BASIC_HEADER_STYLE_DISPLAY_TWO"
+             }
+            },
+            "contents": [
+             {
+              "musicTwoRowItemRenderer": {
+               "thumbnailRenderer": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/wm1nkwlINP48XhoI_M_m5Z7IWIw742yukaiKKxqQGcskmB6TdcKZqTsBNChGW_I1BphPt7OkBwu9kRE=w544-h544-l90-rj",
+                    "width": 544,
+                    "height": 544
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+                }
+               },
+               "title": {
+                "runs": [
+                 {
+                  "text": "Random Access Memories (Drumless Edition)",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "MPREb_OgeEnoHTsCm"
+                   }
+                  }
+                 }
+                ]
+               },
+               "subtitle": {
+                "runs": [
+                 {
+                  "text": "2023"
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_OgeEnoHTsCm"
+                }
+               }
+              }
+             },
+             {
+              "musicTwoRowItemRenderer": {
+               "thumbnailRenderer": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/N55arCGj69gtw6thXK8JUPisxoVYiwuIEQ7I6SGlkEyNcSJ7xIWPe76Vuu1SiUqRyx5w9qvR_zV8fV3CWQ=w544-h544-l90-rj",
+                    "width": 544,
+                    "height": 544
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+                }
+               },
+               "title": {
+                "runs": [
+                 {
+                  "text": "Random Access Memories",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "MPREb_K8qWMWVqXGi"
+                   }
+                  }
+                 }
+                ]
+               },
+               "subtitle": {
+                "runs": [
+                 {
+                  "text": "2013"
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_K8qWMWVqXGi"
+                }
+               }
+              }
+             },
+             {
+              "musicTwoRowItemRenderer": {
+               "thumbnailRenderer": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/wY7kATQ2X8UkxWku6-JuLMCfjoIP4V5Mc9B24wV_bNcombU5iOTEPIgRax9iuIpgGcBbsTuF2lhsSyPO=w544-h544-l90-rj",
+                    "width": 544,
+                    "height": 544
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+                }
+               },
+               "title": {
+                "runs": [
+                 {
+                  "text": "TRON: Legacy",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "MPREb_BQHrCwSBM37"
+                   }
+                  }
+                 }
+                ]
+               },
+               "subtitle": {
+                "runs": [
+                 {
+                  "text": "2010"
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_BQHrCwSBM37"
+                }
+               }
+              }
+             }
+            ]
+           }
+          },
+          {
+           "musicCarouselShelfRenderer": {
+            "header": {
+             "musicCarouselShelfBasicHeaderRenderer": {
+              "title": {
+               "runs": [
+                {
+                 "text": "Singles & EPs",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "MPADUCRr1xG_2WIDs18a6cIiCxeA"
+                  }
+                 }
+                }
+               ]
+              },
+              "headerStyle": "MUSIC_CAROUSEL_SHELF_BASIC_HEADER_STYLE_DISPLAY_TWO"
+             }
+            },
+            "contents": [
+             {
+              "musicTwoRowItemRenderer": {
+               "thumbnailRenderer": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/krM0KEoLIpAlhIVElhwK2BA7ltTcqXV8KUR4R7arZABEjKkEmVcVmhAu-kyDW7jXw8eZPawgONGs-g4drQ=w544-h544-l90-rj",
+                    "width": 544,
+                    "height": 544
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+                }
+               },
+               "title": {
+                "runs": [
+                 {
+                  "text": "Veridis Quo",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "MPREb_ACdoDdB5hLk"
+                   }
+                  }
+                 }
+                ]
+               },
+               "subtitle": {
+                "runs": [
+                 {
+                  "text": "Single"
+                 },
+                 {
+                  "text": " \u2022 "
+                 },
+                 {
+                  "text": "2024"
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_ACdoDdB5hLk"
+                }
+               }
+              }
+             },
+             {
+              "musicTwoRowItemRenderer": {
+               "thumbnailRenderer": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/fgqj_3-DKrpBQNAoK9RmUAbW6-JaDbcPRF4ZsWjsLa1U-3m6X7pvg2QF5QrZLvs6HfTFS-d8DlKzYANK=w544-h544-l90-rj",
+                    "width": 544,
+                    "height": 544
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+                }
+               },
+               "title": {
+                "runs": [
+                 {
+                  "text": "GLBTM (Studio Outtakes)",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "MPREb_X1DQ1j0PPrX"
+                   }
+                  }
+                 }
+                ]
+               },
+               "subtitle": {
+                "runs": [
+                 {
+                  "text": "Single"
+                 },
+                 {
+                  "text": " \u2022 "
+                 },
+                 {
+                  "text": "2023"
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_X1DQ1j0PPrX"
+                }
+               }
+              }
+             },
+             {
+              "musicTwoRowItemRenderer": {
+               "thumbnailRenderer": {
+                "musicThumbnailRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://yt3.googleusercontent.com/zeR-DsNueuj68BJ2ORGyBYBmQ4OcDew557-nkYwoR2yIE9LEZBh5R4I-yTTXoT-Qux5tVnsOIXvvK9w=w544-h544-l90-rj",
+                    "width": 544,
+                    "height": 544
+                   }
+                  ]
+                 },
+                 "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                 "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+                }
+               },
+               "title": {
+                "runs": [
+                 {
+                  "text": "The Writing of Fragments of Time",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "MPREb_7VGCTgAVWt7"
+                   }
+                  }
+                 }
+                ]
+               },
+               "subtitle": {
+                "runs": [
+                 {
+                  "text": "Single"
+                 },
+                 {
+                  "text": " \u2022 "
+                 },
+                 {
+                  "text": "2023"
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_7VGCTgAVWt7"
+                }
+               }
+              }
+             }
+            ]
+           }
+          }
+         ]
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  "header": {
+   "musicImmersiveHeaderRenderer": {
+    "title": {
+     "runs": [
+      {
+       "text": "Daft Punk"
+      }
+     ]
+    },
+    "moreButton": {
+     "toggleButtonRenderer": {
+      "isToggled": false,
+      "isDisabled": false,
+      "defaultIcon": {
+       "iconType": "EXPAND"
+      },
+      "defaultText": {
+       "runs": [
+        {
+         "text": "More"
+        }
+       ]
+      },
+      "toggledIcon": {
+       "iconType": "COLLAPSE"
+      },
+      "toggledText": {
+       "runs": [
+        {
+         "text": "Less"
+        }
+       ]
+      }
+     }
+    },
+    "thumbnail": {
+     "musicThumbnailRenderer": {
+      "thumbnail": {
+       "thumbnails": [
+        {
+         "url": "https://lh3.googleusercontent.com/qLhu6Py_4_xoBsoubKQsXlhOQGqU9YU1ZRAbFusF0LlrPkXbbpu7bEh-k_ZtE4JwLgubvucAQqcK1hRk=w1080-h450-p-l90-rj",
+         "width": 1080,
+         "height": 450
+        }
+       ]
+      },
+      "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+      "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+     }
+    },
+    "monthlyListenerCount": {
+     "runs": [
+      {
+       "text": "74.8M monthly audience"
+      }
+     ]
+    }
+   }
+  },
+  "microformat": {
+   "microformatDataRenderer": {
+    "urlCanonical": "https://music.youtube.com/@daftpunk",
+    "title": "Daft Punk",
+    "thumbnail": {
+     "thumbnails": [
+      {
+       "url": "https://lh3.googleusercontent.com/qLhu6Py_4_xoBsoubKQsXlhOQGqU9YU1ZRAbFusF0LlrPkXbbpu7bEh-k_ZtE4JwLgubvucAQqcK1hRk=w544-h544-p-l90-rj",
+       "width": 544,
+       "height": 544
+      }
+     ]
+    },
+    "siteName": "YouTube Music",
+    "appName": "YouTube Music",
+    "androidPackage": "com.google.android.apps.youtube.music",
+    "iosAppStoreId": "1017492454",
+    "ogType": "profile",
+    "urlApplinksWeb": "https://music.youtube.com/@daftpunk?feature=applinks",
+    "urlApplinksIos": "vnd.youtube.music://music.youtube.com/@daftpunk?feature=applinks",
+    "urlApplinksAndroid": "vnd.youtube.music://music.youtube.com/@daftpunk?feature=applinks",
+    "urlTwitterIos": "vnd.youtube.music://music.youtube.com/@daftpunk?feature=twitter-deep-link",
+    "urlTwitterAndroid": "vnd.youtube.music://music.youtube.com/@daftpunk?feature=twitter-deep-link",
+    "twitterCardType": "summary",
+    "twitterSiteHandle": "@youtubemusic"
+   }
+  }
+ }
+}

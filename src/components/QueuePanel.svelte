@@ -43,7 +43,7 @@
            ondblclick={() => api.playIndex(i)}
            oncontextmenu={(e) => app.openMenu(e, trackMenu([t], [{ label: 'Remove from queue', action: () => api.removeFromQueue(i) }]))}
            title="Double-click to play · drag to reorder">
-        <div class="thumb"><Cover albumId={t.albumId} radius={3} /></div>
+        <div class="thumb"><Cover albumId={t.albumId} url={t.artUrl} radius={3} /></div>
         <div class="text">
           <div class="t">{t.title}</div>
           <div class="a">{t.artist}</div>

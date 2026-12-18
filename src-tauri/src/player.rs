@@ -34,6 +34,8 @@ pub struct PlayerState {
     pub shuffle: bool,
     pub repeat: Repeat,
     pub error: Option<String>,
+    /// Fetching the current track before it can play (YouTube Music).
+    pub loading: bool,
 }
 
 impl Default for PlayerState {
@@ -48,6 +50,7 @@ impl Default for PlayerState {
             shuffle: false,
             repeat: Repeat::Off,
             error: None,
+            loading: false,
         }
     }
 }
@@ -81,6 +84,8 @@ pub enum Command {
 pub type Listener = Box<dyn Fn(&PlayerState) + Send + 'static>;
 /// Called once per play, when a track passes half its length (or 4 minutes).
 pub type PlayedListener = Box<dyn Fn(&Track) + Send + 'static>;
+/// Turns a track whose path isn't a local file (`ytmusic:<id>`) into one.
+pub type Resolver = Box<dyn Fn(&Track) -> Result<String, String> + Send + 'static>;
 
 #[derive(Clone)]
 pub struct Player {
@@ -91,13 +96,13 @@ pub struct Player {
 impl Player {
     /// Starts the engine thread. `listener` is called (on that thread) whenever
     /// the state changes and about four times a second while playing.
-    pub fn spawn(listener: Listener, on_played: PlayedListener) -> Self {
+    pub fn spawn(listener: Listener, on_played: PlayedListener, resolver: Resolver) -> Self {
         let (tx, rx) = unbounded();
         let state = Arc::new(Mutex::new(PlayerState::default()));
         let st = state.clone();
         thread::Builder::new()
             .name("rytunes-player".into())
-            .spawn(move || Engine::new(rx, st, listener, on_played).run())
+            .spawn(move || Engine::new(rx, st, listener, on_played, resolver).run())
             .expect("spawn player thread");
         Self { tx, state }
     }
@@ -131,6 +136,7 @@ struct Engine {
     shared: Arc<Mutex<PlayerState>>,
     listener: Listener,
     on_played: PlayedListener,
+    resolver: Resolver,
     /// Whether the current track has been counted as played yet.
     counted: bool,
     state: PlayerState,
@@ -142,12 +148,13 @@ struct Engine {
 }
 
 impl Engine {
-    fn new(rx: Receiver<Command>, shared: Arc<Mutex<PlayerState>>, listener: Listener, on_played: PlayedListener) -> Self {
+    fn new(rx: Receiver<Command>, shared: Arc<Mutex<PlayerState>>, listener: Listener, on_played: PlayedListener, resolver: Resolver) -> Self {
         Self {
             rx,
             shared,
             listener,
             on_played,
+            resolver,
             counted: false,
             state: PlayerState::default(),
             original: vec![],
@@ -409,7 +416,21 @@ impl Engine {
             self.state.error = Some(e);
             return;
         }
-        let result = File::open(&track.path)
+        let mut path = track.path.clone();
+        if path.starts_with("ytmusic:") {
+            self.state.loading = true;
+            self.publish();
+            let r = (self.resolver)(&track);
+            self.state.loading = false;
+            match r {
+                Ok(p) => path = p,
+                Err(e) => {
+                    self.state.error = Some(e);
+                    return;
+                }
+            }
+        }
+        let result = File::open(&path)
             .map_err(|e| format!("Can't open {}: {e}", track.path))
             .and_then(|f| rodio::Decoder::try_from(f).map_err(|e| format!("Can't decode {}: {e}", track.title)));
         match result {

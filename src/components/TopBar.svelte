@@ -2,9 +2,18 @@
   import { ChevronLeft, ChevronRight, Search, X } from 'lucide-svelte';
   import { app } from '../lib/app.svelte';
 
+  // On YouTube Music pages the box searches YouTube Music (on Enter);
+  // elsewhere it filters Albums and Tracks as you type.
+  const onYt = $derived(['yt', 'ytAlbum', 'ytArtist'].includes(app.route.page));
+  let ytQuery = $state('');
+  $effect(() => { if (app.route.page === 'yt') ytQuery = app.route.q ?? ''; });
   function onInput() {
-    // Search filters Albums and Tracks; from anywhere else it jumps to Albums.
+    if (onYt) return;
     if (app.route.page !== 'albums' && app.route.page !== 'tracks') app.navigate({ page: 'albums' });
+  }
+  function onKey(e: KeyboardEvent) {
+    if (e.key === 'Escape') { if (onYt) ytQuery = ''; else app.search = ''; }
+    if (e.key === 'Enter' && onYt && ytQuery.trim()) app.navigate({ page: 'yt', q: ytQuery.trim(), tab: app.route.page === 'yt' ? app.route.tab : undefined });
   }
 </script>
 
@@ -13,13 +22,18 @@
   <button class="nav" disabled={!app.canForward} onclick={() => app.forward()} title="Forward"><ChevronRight size={18} /></button>
   <label class="search">
     <Search size={16} color="#8a8a92" />
-    <input placeholder="Search" bind:value={app.search} oninput={onInput}
-           onkeydown={(e) => e.key === 'Escape' && (app.search = '')} />
-    {#if app.search}
-      <button class="clear" onclick={() => (app.search = '')} title="Clear"><X size={14} /></button>
+    {#if onYt}
+      <input placeholder="Search YouTube Music" bind:value={ytQuery} onkeydown={onKey} />
+      {#if ytQuery}<button class="clear" onclick={() => (ytQuery = '')} title="Clear"><X size={14} /></button>{/if}
+    {:else}
+      <input placeholder="Search" bind:value={app.search} oninput={onInput} onkeydown={onKey} />
+      {#if app.search}<button class="clear" onclick={() => (app.search = '')} title="Clear"><X size={14} /></button>{/if}
     {/if}
   </label>
   <div class="spacer"></div>
+  {#if app.activeDownloads && !onYt}
+    <button class="scan dl" onclick={() => app.navigate({ page: 'yt' })}>Downloading {app.activeDownloads} from YouTube Music…</button>
+  {/if}
   {#if app.scan}
     <div class="scan">Scanning {app.scan.done} / {app.scan.total}</div>
   {/if}
@@ -41,4 +55,5 @@
   .clear { color: var(--text-tertiary); display: inline-flex; }
   .spacer { flex: 1; }
   .scan { font-size: 12px; color: var(--text-secondary); }
+  .dl:hover { color: #fff; }
 </style>

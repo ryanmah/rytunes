@@ -26,8 +26,7 @@
     const q = app.search.trim().toLowerCase();
     if (q) list = list.filter((a) => a.title.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q));
     if (filter === 'lossless') list = list.filter((a) => a.lossless);
-    // YouTube downloads aren't wired into the Rust build yet, so nothing matches.
-    if (filter === 'youtube') list = [];
+    if (filter === 'youtube') list = list.filter((a) => a.fromYoutube);
     if (filter === 'recent') {
       const newest = Math.max(0, ...list.map((a) => a.addedAt));
       list = list.filter((a) => a.addedAt >= newest - 30 * 86400);
@@ -103,7 +102,8 @@
       {#if app.scan}
         <p>Scanning your music… {app.scan.done} of {app.scan.total} files</p>
       {:else if filter === 'youtube'}
-        <p>Albums you download from YouTube Music will show up here. YouTube Music isn't in the Rust build yet.</p>
+        <p>Albums you download from YouTube Music show up here.</p>
+        <button class="pill" onclick={() => app.navigate({ page: 'yt' })}>Go to YouTube Music</button>
       {:else if app.search}
         <p>No albums match “{app.search}”.</p>
       {:else}

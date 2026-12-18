@@ -21,17 +21,19 @@
   <div class="left">
     {#if t}
       <button class="thumb" onclick={() => app.navigate({ page: 'nowPlaying' })} title="Now playing">
-        <Cover albumId={t.albumId} radius={3} />
+        <Cover albumId={t.albumId} url={t.artUrl} radius={3} />
       </button>
       <div class="text">
         <button class="title" onclick={() => app.navigate({ page: 'nowPlaying' })} title="Now playing">{t.title}</button>
-        <button class="artist" onclick={() => app.navigate({ page: 'artist', name: t.albumArtist })}>{t.artist}</button>
+        <button class="artist" onclick={() => t.id < 0 ? app.navigate({ page: 'yt', q: t.artist, tab: 'artists' }) : app.navigate({ page: 'artist', name: t.albumArtist })}>{t.artist}</button>
         <span class="badge">{quality(t)}</span>
       </div>
       {@const fav = app.isFav(t)}
+      {#if t.id > 0}
       <button class="heart" title={fav ? 'Remove from favourites' : 'Add to favourites'} onclick={() => app.setFav([t], !fav)}>
         <Heart size={16} color="var(--accent)" fill={fav ? 'var(--accent)' : 'none'} />
       </button>
+      {/if}
     {/if}
   </div>
 
@@ -53,7 +55,8 @@
               ondrag={(v) => (seekPreview = v)} onchange={(v) => api.seek(v)} />
       <span class="time tabular">{fmtTime(t ? p.durationMs : 0)}</span>
     </div>
-    {#if p.error}<div class="error" title={p.error}>{p.error}</div>{/if}
+    {#if p.loading}<div class="status">Getting “{t?.title}” from YouTube Music…</div>
+    {:else if p.error}<div class="error" title={p.error}>{p.error.split('\n')[0]}</div>{/if}
   </div>
 
   <div class="right">
@@ -92,6 +95,7 @@
   .playbtn:hover:not(:disabled) { transform: scale(1.04); }
   .seek { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 620px; }
   .time { font-size: 11px; color: var(--text-secondary); width: 40px; text-align: center; }
+  .status { position: absolute; bottom: -14px; font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
   .error {
     position: absolute; bottom: -14px; font-size: 11px; color: var(--accent-badge-text); max-width: 100%;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

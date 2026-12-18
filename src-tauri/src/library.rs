@@ -45,6 +45,11 @@ pub struct Track {
     pub play_count: u32,
     pub last_played: Option<i64>,
     pub favourite: bool,
+    /// Video id for tracks downloaded from YouTube Music (from the comment tag).
+    pub youtube_id: Option<String>,
+    /// Remote cover for tracks that aren't in the library (YouTube previews).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub art_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -61,6 +66,8 @@ pub struct Album {
     pub added_at: i64,
     /// Track whose file is used to find the cover.
     pub cover_track_id: i64,
+    /// Some tracks were downloaded from YouTube Music.
+    pub from_youtube: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -134,6 +141,13 @@ fn format_name(ft: &FileType, path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_uppercase()).unwrap_or_default()
 }
 
+/// The video id in a YouTube watch URL ("…watch?v=ID…").
+pub fn youtube_id_from(text: &str) -> Option<String> {
+    let i = text.find("youtube.com/watch?v=")? + "youtube.com/watch?v=".len();
+    let id: String = text[i..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    (id.len() >= 6).then_some(id)
+}
+
 fn parse_year(s: &str) -> Option<i32> {
     let digits: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
     if digits.len() >= 4 {
@@ -198,6 +212,8 @@ pub fn read_track(path: &Path) -> Result<Track> {
         play_count: 0,
         last_played: None,
         favourite: false,
+        youtube_id: tag.and_then(|t| t.comment()).and_then(|c| youtube_id_from(&c)),
+        art_url: None,
     })
 }
 
@@ -223,11 +239,19 @@ fn migrate(conn: &Connection) -> Result<()> {
              PRAGMA user_version = 1;",
         )?;
     }
+    if version < 2 {
+        // Re-read every file once (mtime 0) so existing YouTube downloads get their id.
+        conn.execute_batch(
+            "ALTER TABLE tracks ADD COLUMN youtube_id TEXT;
+             UPDATE tracks SET mtime = 0;
+             PRAGMA user_version = 2;",
+        )?;
+    }
     Ok(())
 }
 
 const TRACK_COLUMNS: &str = "id, path, title, artist, album, album_artist, year, track_no, disc_no, \
-     duration_ms, format, sample_rate, bitrate, added_at, album_id, play_count, last_played, favourite";
+     duration_ms, format, sample_rate, bitrate, added_at, album_id, play_count, last_played, favourite, youtube_id";
 
 fn row_to_track(r: &rusqlite::Row) -> rusqlite::Result<Track> {
     Ok(Track {
@@ -249,6 +273,8 @@ fn row_to_track(r: &rusqlite::Row) -> rusqlite::Result<Track> {
         play_count: r.get(15)?,
         last_played: r.get(16)?,
         favourite: r.get::<_, i64>(17)? != 0,
+        youtube_id: r.get(18)?,
+        art_url: None,
     })
 }
 
@@ -315,17 +341,17 @@ impl Library {
     fn upsert_on(conn: &Connection, t: &Track, mtime: i64) -> Result<()> {
         conn.execute(
             "INSERT INTO tracks (path, title, artist, album, album_artist, year, track_no, disc_no,
-                                 duration_ms, format, sample_rate, bitrate, mtime, added_at, album_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                                 duration_ms, format, sample_rate, bitrate, mtime, added_at, album_id, youtube_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
              ON CONFLICT(path) DO UPDATE SET
                  title = excluded.title, artist = excluded.artist, album = excluded.album,
                  album_artist = excluded.album_artist, year = excluded.year, track_no = excluded.track_no,
                  disc_no = excluded.disc_no, duration_ms = excluded.duration_ms, format = excluded.format,
                  sample_rate = excluded.sample_rate, bitrate = excluded.bitrate, mtime = excluded.mtime,
-                 album_id = excluded.album_id",
+                 album_id = excluded.album_id, youtube_id = excluded.youtube_id",
             params![
                 t.path, t.title, t.artist, t.album, t.album_artist, t.year, t.track_no, t.disc_no,
-                t.duration_ms as i64, t.format, t.sample_rate, t.bitrate, mtime, t.added_at, t.album_id
+                t.duration_ms as i64, t.format, t.sample_rate, t.bitrate, mtime, t.added_at, t.album_id, t.youtube_id
             ],
         )?;
         Ok(())
@@ -401,7 +427,8 @@ impl Library {
             "SELECT album_id, album, album_artist, MAX(year), GROUP_CONCAT(DISTINCT format),
                     COUNT(*), SUM(duration_ms), MIN(added_at),
                     (SELECT t2.id FROM tracks t2 WHERE t2.album_id = t.album_id
-                       ORDER BY COALESCE(t2.disc_no, 1), COALESCE(t2.track_no, 0), t2.path LIMIT 1)
+                       ORDER BY COALESCE(t2.disc_no, 1), COALESCE(t2.track_no, 0), t2.path LIMIT 1),
+                    MAX(youtube_id IS NOT NULL)
              FROM tracks t GROUP BY album_id",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -420,9 +447,20 @@ impl Library {
                 duration_ms: r.get::<_, i64>(6)? as u64,
                 added_at: r.get(7)?,
                 cover_track_id: r.get(8)?,
+                from_youtube: r.get::<_, i64>(9)? != 0,
             })
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// Adds or refreshes one file (a finished download) without a full scan.
+    pub fn import_file(&self, path: &Path) -> Result<Track> {
+        let mut t = read_track(path)?;
+        let mtime = mtime_secs(path);
+        t.added_at = now_secs();
+        Library::upsert_on(&self.conn, &t, mtime)?;
+        let id: i64 = self.conn.query_row("SELECT id FROM tracks WHERE path = ?1", [&t.path], |r| r.get(0))?;
+        Ok(self.track(id)?.expect("just inserted"))
     }
 
     pub fn album(&self, id: &str) -> Result<Option<Album>> {
@@ -657,6 +695,13 @@ impl Library {
         self.query_tracks(clause, [])
     }
 
+    /// Video ids of every track downloaded from YouTube Music.
+    pub fn youtube_ids(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare("SELECT DISTINCT youtube_id FROM tracks WHERE youtube_id IS NOT NULL")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
     pub fn set_favourite(&self, id: i64, on: bool) -> Result<()> {
         self.conn.execute("UPDATE tracks SET favourite = ?2 WHERE id = ?1", params![id, on as i64])?;
         Ok(())
@@ -805,6 +850,13 @@ mod tests {
         assert!(lib.track(first_track.id).unwrap().unwrap().favourite);
         assert_eq!(second.added_or_updated, 0, "unchanged files are skipped");
         assert_eq!(second.removed, 0);
+    }
+
+    #[test]
+    fn youtube_ids() {
+        assert_eq!(youtube_id_from("https://music.youtube.com/watch?v=a5uQMwRMHcs").as_deref(), Some("a5uQMwRMHcs"));
+        assert_eq!(youtube_id_from("see https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1").as_deref(), Some("dQw4w9WgXcQ"));
+        assert_eq!(youtube_id_from("no link"), None);
     }
 
     #[test]

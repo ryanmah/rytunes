@@ -1,6 +1,6 @@
 // Shared UI state: navigation, library data, the player snapshot, favourites,
 // menus/prompts and backdrop colours.
-import { api, events, type Album, type LibraryInfo, type PlayerState, type Playlist, type SmartKind, type Track } from './api';
+import { api, events, type Album, type DlItem, type LibraryInfo, type PlayerState, type Playlist, type SmartKind, type Track, type YtSearch } from './api';
 
 export type Route =
   | { page: 'albums' }
@@ -11,7 +11,10 @@ export type Route =
   | { page: 'nowPlaying'; tab?: 'lyrics' | 'next' | 'album' }
   | { page: 'playlists'; id?: number }
   | { page: 'smart'; kind: SmartKind }
-  | { page: 'settings' }
+  | { page: 'yt'; q?: string; tab?: 'songs' | 'albums' | 'artists' }
+  | { page: 'ytAlbum'; id: string }
+  | { page: 'ytArtist'; id: string }
+  | { page: 'settings'; section?: 'youtube' }
   | { page: 'placeholder'; name: string };
 
 export const smartNames: Record<SmartKind, string> = {
@@ -46,8 +49,20 @@ class AppStore {
 
   player = $state<PlayerState>({
     queue: [], index: null, playing: false, positionMs: 0, durationMs: 0,
-    volume: 0.8, shuffle: false, repeat: 'off', error: null,
+    volume: 0.8, shuffle: false, repeat: 'off', error: null, loading: false,
   });
+
+  /** YouTube Music: search results by query, downloads, and which videos are already in the library. */
+  ytResults = $state<Record<string, YtSearch>>({});
+  downloads = $state<DlItem[]>([]);
+  ytInLibrary = $state<Set<string>>(new Set());
+  showDownloads = $state(localStorage.getItem('yt.showDownloads') !== '0');
+  get activeDownloads() { return this.downloads.filter((d) => d.status === 'queued' || d.status === 'downloading').length; }
+  dlStatus(videoId: string): DlItem | undefined { return this.downloads.find((d) => d.videoId === videoId); }
+  toggleDownloads() {
+    this.showDownloads = !this.showDownloads;
+    localStorage.setItem('yt.showDownloads', this.showDownloads ? '1' : '0');
+  }
   queueOpen = $state(false);
   sidebarCollapsed = $state(localStorage.getItem('sidebarCollapsed') === '1');
 
@@ -130,8 +145,15 @@ class AppStore {
   resetTint() { this.backdrop = WARM; }
 
   async refresh() {
-    [this.info, this.albums, this.playlists] = await Promise.all([api.libraryInfo(), api.albums(), api.playlists()]);
+    const [info, albums, playlists, ids] = await Promise.all([api.libraryInfo(), api.albums(), api.playlists(), api.libraryYoutubeIds()]);
+    this.info = info; this.albums = albums; this.playlists = playlists; this.ytInLibrary = new Set(ids);
     this.version++;
+  }
+  private refreshTimer = 0;
+  /** Coalesces bursts of library changes (several downloads finishing) into one refresh. */
+  refreshSoon() {
+    clearTimeout(this.refreshTimer);
+    this.refreshTimer = window.setTimeout(() => this.refresh(), 400);
   }
   async refreshPlaylists() {
     this.playlists = await api.playlists();
@@ -141,6 +163,9 @@ class AppStore {
   async init() {
     await events.playerState((s) => (this.player = s));
     await events.trackPlayed(() => this.version++);
+    await events.ytDownloads((items) => (this.downloads = items));
+    await events.libraryChanged(() => this.refreshSoon());
+    this.downloads = await api.ytDownloads();
     await events.scanProgress((p) => (this.scan = p));
     await events.scanDone(async (d) => {
       this.scan = null;

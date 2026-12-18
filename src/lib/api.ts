@@ -7,6 +7,7 @@ export interface Track {
   year: number | null; trackNo: number | null; discNo: number | null; durationMs: number;
   format: string; sampleRate: number | null; bitrate: number | null; addedAt: number; albumId: string;
   playCount: number; lastPlayed: number | null; favourite: boolean;
+  youtubeId: string | null; artUrl?: string;
 }
 export interface ArtistSummary { name: string; albumCount: number; trackCount: number; durationMs: number; coverAlbumId: string }
 export interface Playlist { id: number; name: string; trackCount: number; durationMs: number }
@@ -15,7 +16,7 @@ export interface Lyrics { synced: boolean; lines: { timeMs: number | null; text:
 export interface TrackDetails { bitDepth: number | null; channels: number | null; fileSize: number }
 export interface Album {
   id: string; title: string; artist: string; year: number | null; format: string; lossless: boolean;
-  trackCount: number; durationMs: number; addedAt: number; coverTrackId: number;
+  trackCount: number; durationMs: number; addedAt: number; coverTrackId: number; fromYoutube: boolean;
 }
 export interface Stats { albums: number; tracks: number; durationMs: number }
 export interface LibraryInfo { folder: string | null; stats: Stats; scanning: boolean }
@@ -23,8 +24,32 @@ export interface Palette { primary: string; secondary: string }
 export type Repeat = 'off' | 'all' | 'one';
 export interface PlayerState {
   queue: Track[]; index: number | null; playing: boolean; positionMs: number; durationMs: number;
-  volume: number; shuffle: boolean; repeat: Repeat; error: string | null;
+  volume: number; shuffle: boolean; repeat: Repeat; error: string | null; loading: boolean;
 }
+
+// ---- YouTube Music ----------------------------------------------------------
+export interface YtArtist { name: string; id: string }
+export interface YtTrack {
+  videoId: string; title: string; artists: YtArtist[]; album: string; albumId: string;
+  durationSec: number; year: number | null; trackNo: number | null; thumbnail: string; available: boolean;
+}
+export interface YtAlbum { browseId: string; title: string; kind: string; artists: YtArtist[]; year: number | null; thumbnail: string; tracks: YtTrack[] }
+export interface YtArtistResult { browseId: string; name: string; thumbnail: string }
+export interface YtArtistPage { name: string; thumbnail: string; albums: YtAlbum[] }
+export interface YtSearch { songs: YtTrack[]; albums: YtAlbum[]; artists: YtArtistResult[] }
+export type DlStatus = 'queued' | 'downloading' | 'done' | 'skipped' | 'failed';
+export interface DlItem {
+  videoId: string; title: string; artist: string; album: string; thumbnail: string;
+  status: DlStatus; progress: number; error: string | null; path: string | null;
+}
+export interface YtSettings {
+  format: 'm4a' | 'opus' | 'mp3'; cookiesFromBrowser: string; ytdlpPath: string; downloadDir: string;
+  embedCover: boolean; saveCoverFile: boolean;
+}
+export interface YtStatus { ytdlp: string | null; version: string | null; ffmpeg: string | null; jsRuntime: string | null }
+export const joinArtists = (a: YtArtist[]) => a.map((x) => x.name).join(', ');
+export const ytWatchUrl = (videoId: string) => `https://music.youtube.com/watch?v=${videoId}`;
+export const ytBrowseUrl = (id: string) => `https://music.youtube.com/${id.startsWith('MPRE') ? 'browse' : 'channel'}/${id}`;
 export interface ScanReport { scanned: number; addedOrUpdated: number; removed: number; failed: number }
 
 export const api = {
@@ -54,6 +79,20 @@ export const api = {
   removeFromQueue: (index: number) => invoke<void>('remove_from_queue', { index }),
   moveInQueue: (from: number, to: number) => invoke<void>('move_in_queue', { from, to }),
   clearQueue: () => invoke<void>('clear_queue'),
+  ytSearch: (query: string) => invoke<YtSearch>('yt_search', { query }),
+  ytAlbum: (browseId: string) => invoke<YtAlbum>('yt_album', { browseId }),
+  ytArtist: (browseId: string) => invoke<YtArtistPage>('yt_artist', { browseId }),
+  ytDownload: (tracks: YtTrack[], albumArtist = '') => invoke<number>('yt_download', { tracks, albumArtist }),
+  ytDownloadAlbum: (browseId: string) => invoke<number>('yt_download_album', { browseId }),
+  ytDownloads: () => invoke<DlItem[]>('yt_downloads'),
+  ytRetryFailed: () => invoke<number>('yt_retry_failed'),
+  ytClearFinished: () => invoke<void>('yt_clear_finished'),
+  ytSettings: () => invoke<YtSettings>('yt_settings'),
+  setYtSettings: (settings: YtSettings) => invoke<void>('set_yt_settings', { settings }),
+  ytStatus: () => invoke<YtStatus>('yt_status'),
+  ytPlay: (tracks: YtTrack[], start: number, albumArtist = '') => invoke<void>('yt_play', { tracks, start, albumArtist }),
+  ytEnqueue: (tracks: YtTrack[], next: boolean, albumArtist = '') => invoke<void>('yt_enqueue', { tracks, albumArtist, next }),
+  libraryYoutubeIds: () => invoke<string[]>('library_youtube_ids'),
   playerState: () => invoke<PlayerState>('player_state'),
   togglePause: () => invoke<void>('toggle_pause'),
   next: () => invoke<void>('next_track'),
@@ -69,6 +108,8 @@ export const events = {
   playerState: (f: (s: PlayerState) => void): Promise<UnlistenFn> => listen<PlayerState>('player-state', (e) => f(e.payload)),
   scanProgress: (f: (p: { done: number; total: number }) => void) => listen<{ done: number; total: number }>('scan-progress', (e) => f(e.payload)),
   trackPlayed: (f: (id: number) => void) => listen<number>('track-played', (e) => f(e.payload)),
+  ytDownloads: (f: (items: DlItem[]) => void) => listen<DlItem[]>('yt-downloads', (e) => f(e.payload)),
+  libraryChanged: (f: () => void) => listen('library-changed', () => f()),
   scanDone: (f: (p: { report: ScanReport | null; error: string | null }) => void) => listen<{ report: ScanReport | null; error: string | null }>('scan-done', (e) => f(e.payload)),
 };
 
@@ -89,6 +130,7 @@ export function fmtLong(ms: number): string {
 }
 
 export function quality(t: Pick<Track, 'format' | 'sampleRate'>): string {
+  if (t.format === 'YouTube') return 'YouTube Music';
   const sr = t.sampleRate ? ` · ${(t.sampleRate / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} kHz` : '';
   return `${t.format}${sr}`;
 }

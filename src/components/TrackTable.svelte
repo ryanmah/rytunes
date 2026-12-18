@@ -171,7 +171,7 @@
             </span>
           {:else if c === 'title'}
             <span class="cell title">
-              {#if thumbs}<span class="thumb"><Cover albumId={t.albumId} radius={3} /></span>{/if}
+              {#if thumbs}<span class="thumb"><Cover albumId={t.albumId} url={t.artUrl} radius={3} /></span>{/if}
               <span class="ellipsis">{t.title}</span>
             </span>
           {:else if c === 'artist'}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { FolderOpen } from 'lucide-svelte';
-  import { revealItemInDir } from '@tauri-apps/plugin-opener';
-  import { api, fmtBytes, quality, type Lyrics, type Track, type TrackDetails } from '../lib/api';
+  import { revealItemInDir, openUrl } from '@tauri-apps/plugin-opener';
+  import { api, fmtBytes, quality, ytWatchUrl, type Lyrics, type Track, type TrackDetails } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import Cover from './Cover.svelte';
   import TrackTable from './TrackTable.svelte';
@@ -17,14 +17,15 @@
   $effect(() => {
     const id = t?.id;
     lyrics = null; details = null;
-    if (id == null) return;
-    api.lyrics(id).then((l) => { if (t?.id === id) lyrics = l; });
-    api.trackDetails(id).then((d) => { if (t?.id === id) details = d; });
+    if (id == null || id < 0) return; // YouTube previews aren't files yet
+    api.lyrics(id).then((l) => { if (t?.id === id) lyrics = l; }).catch(() => {});
+    api.trackDetails(id).then((d) => { if (t?.id === id) details = d; }).catch(() => {});
   });
   $effect(() => {
     const a = t?.albumId;
     app.version;
-    if (a) api.album(a).then((d) => (albumTracks = d.tracks));
+    albumTracks = [];
+    if (a && !a.startsWith('yt:')) api.album(a).then((d) => (albumTracks = d.tracks)).catch(() => {});
   });
 
   // Index of the line being sung (synced lyrics only).
@@ -59,25 +60,34 @@
 {:else}
   <div class="page">
     <div class="left">
-      <div class="art"><Cover albumId={t.albumId} /></div>
+      <div class="art"><Cover albumId={t.albumId} url={t.artUrl} /></div>
       <h1>{t.title}</h1>
       <div class="sub">
-        <button onclick={() => app.navigate({ page: 'artist', name: t.albumArtist })}>{t.artist}</button>
-        <span class="dot">·</span>
-        <button class="album" onclick={() => app.navigate({ page: 'album', id: t.albumId })}>{t.album}</button>
+        {#if t.id < 0}
+          <span>{t.artist}</span>
+          {#if t.album}<span class="dot">·</span>
+            <button class="album" onclick={() => app.navigate({ page: 'ytAlbum', id: t.albumId.slice(3) })}>{t.album}</button>{/if}
+        {:else}
+          <button onclick={() => app.navigate({ page: 'artist', name: t.albumArtist })}>{t.artist}</button>
+          <span class="dot">·</span>
+          <button class="album" onclick={() => app.navigate({ page: 'album', id: t.albumId })}>{t.album}</button>
+        {/if}
       </div>
       <dl>
         <dt>Format</dt><dd>{quality(t)}{details?.channels ? ` · ${details.channels === 1 ? 'mono' : details.channels === 2 ? 'stereo' : `${details.channels} ch`}` : ''}</dd>
         {#if details?.bitDepth}<dt>Bit depth</dt><dd>{details.bitDepth} bit</dd>{/if}
         {#if t.bitrate}<dt>Bitrate</dt><dd>{t.bitrate} kbps</dd>{/if}
         {#if t.trackNo}<dt>Track</dt><dd>{t.trackNo} of {albumTracks.length || '?'}</dd>{/if}
-        <dt>Plays</dt><dd>{t.playCount}</dd>
+        {#if t.id > 0}<dt>Plays</dt><dd>{t.playCount}</dd>{/if}
         {#if details}<dt>Size</dt><dd>{fmtBytes(details.fileSize)}</dd>{/if}
+        {#if t.youtubeId}<dt>Source</dt><dd><button class="link" onclick={() => openUrl(ytWatchUrl(t.youtubeId!))}>music.youtube.com</button></dd>{/if}
+        {#if t.id > 0}
         <dt>File</dt>
         <dd class="file">
           <span title={t.path}>{'\u200E' + t.path + '\u200E'}</span>
           <button class="icon-btn" title="Show in folder" onclick={() => revealItemInDir(t.path)}><FolderOpen size={14} /></button>
         </dd>
+        {/if}
       </dl>
     </div>
 
@@ -97,6 +107,8 @@
             {/each}
           </div>
           <div class="source">Lyrics from {lyrics.source === 'lrc file' ? 'the .lrc file next to the track' : "the file's tags"}{lyrics.synced ? ' · click a line to jump there' : ''}</div>
+        {:else if t.id < 0}
+          <p class="none">Lyrics show up once the track is downloaded to your library and has an .lrc file or lyrics in its tags.</p>
         {:else}
           <p class="none">No lyrics for this track. ryTunes reads <b>.lrc</b> files saved next to your music and lyrics stored in the file's tags.</p>
         {/if}
@@ -142,5 +154,6 @@
   .line.past { color: #77777f; }
   .line.current { color: #fff; }
   .source { font-size: 11px; color: var(--text-tertiary); margin-top: 16px; }
+  .link { color: #fff; text-decoration: underline; font-size: 12px; }
   .none { color: var(--text-secondary); line-height: 1.55; max-width: 520px; }
 </style>
