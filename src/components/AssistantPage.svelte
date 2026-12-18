@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Sparkles, ArrowUp, Check, LoaderCircle, Play, ListMusic, AlertCircle, RotateCcw, User, BookmarkPlus, Undo2, ImageOff, Copy, Tags } from 'lucide-svelte';
+  import { Sparkles, ArrowUp, Check, LoaderCircle, Play, ListMusic, AlertCircle, RotateCcw, User, BookmarkPlus, ChevronDown, Undo2, ImageOff, Copy, Tags } from 'lucide-svelte';
   import { ask } from '@tauri-apps/plugin-dialog';
   import { api, events, type AssistantSetup, type CleanupProposal, type YtTrack } from '../lib/api';
   import Cover from './Cover.svelte';
@@ -26,6 +26,13 @@
   });
   const inTurns = $derived(new Set(assistant.turns.flatMap((t) => t.steps.filter((s) => s.tool === 'propose_cleanup' && s.result?.proposalId).map((s) => s.result.proposalId as number))));
   const waiting = $derived(proposals.filter((p) => p.status === 'open' && !inTurns.has(p.id)));
+  // Steps stay folded into one line unless opened.
+  let openSteps = $state(new Set<number>());
+  function toggleSteps(id: number) {
+    const n = new Set(openSteps);
+    if (n.has(id)) n.delete(id); else n.add(id);
+    openSteps = n;
+  }
   let undone = $state(new Set<string>());
   async function undoArt(albumId: string) {
     try { await api.albumArtUndo(albumId); undone = new Set([...undone, albumId]); } catch (e) { app.notify(String(e)); }
@@ -153,17 +160,29 @@
     <section class="turn">
       <div class="q"><User size={14} /> {t.prompt}</div>
       {#if t.steps.length || !t.done}
+        {@const fails = t.steps.filter((s) => s.result?.error).length}
         <div class="steps">
-          {#each t.steps as s, i (i)}
-            <span class="step" class:fail={s.result?.error}>
-              {#if s.result === undefined}<LoaderCircle size={12} class="spin" />{:else if s.result?.error}<AlertCircle size={12} />{:else}<Check size={12} />{/if}
-              {stepLabel(s)}
-            </span>
-          {/each}
-          {#if !t.done && !t.steps.length}<span class="step"><LoaderCircle size={12} class="spin" /> Thinking…</span>{/if}
+          {#if !t.done}
+            <!-- While working: just what it's doing now. -->
+            {@const last = t.steps[t.steps.length - 1]}
+            <span class="step"><LoaderCircle size={12} class="spin" /> {last ? stepLabel(last) : 'Thinking…'}{#if t.steps.length > 1}<span class="n">· step {t.steps.length}</span>{/if}</span>
+          {:else}
+            <button class="step toggle" class:fail={fails} onclick={() => toggleSteps(t.id)}>
+              {#if fails}<AlertCircle size={12} />{:else}<Check size={12} />{/if}
+              {t.steps.length} {t.steps.length === 1 ? 'step' : 'steps'}{#if fails} · {fails} failed{/if}
+              <ChevronDown size={12} class={openSteps.has(t.id) ? 'flip' : ''} />
+            </button>
+            {#if openSteps.has(t.id)}
+              {#each t.steps as s, i (i)}
+                <span class="step" class:fail={s.result?.error}>
+                  {#if s.result?.error}<AlertCircle size={12} />{:else}<Check size={12} />{/if}
+                  {stepLabel(s)}
+                </span>
+              {/each}
+            {/if}
+          {/if}
         </div>
       {/if}
-
       {#if t.texts.length}<div class="a">{@html renderMarkdown(t.texts.join('\n\n'))}</div>{/if}
 
       {#each cards(t) as c, i (i)}
@@ -250,6 +269,10 @@
   .q { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; }
   .steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
   .step { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-secondary); background: var(--bg-card); padding: 4px 9px; border-radius: 999px; }
+  .step.toggle { cursor: pointer; }
+  .step.toggle:hover { color: var(--text-primary, #fff); }
+  .step :global(.flip) { transform: rotate(180deg); }
+  .step .n { color: var(--text-tertiary); margin-left: 2px; }
   .step.fail { color: var(--accent-badge-text); }
   .card { background: var(--bg-card); border-radius: 12px; padding: 12px 14px; margin-top: 10px; border: 1px solid rgba(255, 255, 255, 0.06); }
   .card.pl { display: flex; align-items: center; gap: 14px; }
