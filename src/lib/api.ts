@@ -10,7 +10,7 @@ export interface Track {
   youtubeId: string | null; artUrl?: string;
 }
 export interface ArtistSummary { name: string; albumCount: number; trackCount: number; durationMs: number; coverAlbumId: string }
-export interface Playlist { id: number; name: string; trackCount: number; durationMs: number }
+export interface Playlist { id: number; name: string; trackCount: number; durationMs: number; coverAlbumId: string | null }
 /** A playlist Claude made: kept apart from yours; its YouTube songs stream until you keep it. */
 export interface AiPlaylist { id: number; name: string; note: string; trackCount: number; createdAt: number }
 export interface RemoveReport { removed: number; failed: string[] }

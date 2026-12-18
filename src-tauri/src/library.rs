@@ -661,6 +661,8 @@ pub struct Playlist {
     pub name: String,
     pub track_count: u32,
     pub duration_ms: u64,
+    /// Album of the first song, for the playlist's picture.
+    pub cover_album_id: Option<String>,
 }
 
 /// A playlist Claude made (see `ai_playlists`).
@@ -1174,14 +1176,16 @@ impl Library {
 
     pub fn playlists(&self) -> Result<Vec<Playlist>> {
         let mut stmt = self.conn.prepare(
-            "SELECT p.id, p.name, COUNT(t.id), COALESCE(SUM(t.duration_ms), 0)
+            "SELECT p.id, p.name, COUNT(t.id), COALESCE(SUM(t.duration_ms), 0),
+                    (SELECT t2.album_id FROM playlist_items i2 JOIN tracks t2 ON t2.id = i2.track_id
+                      WHERE i2.playlist_id = p.id ORDER BY i2.position LIMIT 1)
              FROM playlists p
              LEFT JOIN playlist_items i ON i.playlist_id = p.id
              LEFT JOIN tracks t ON t.id = i.track_id
              GROUP BY p.id ORDER BY p.created_at, p.id",
         )?;
         let rows = stmt.query_map([], |r| {
-            Ok(Playlist { id: r.get(0)?, name: r.get(1)?, track_count: r.get(2)?, duration_ms: r.get::<_, i64>(3)? as u64 })
+            Ok(Playlist { id: r.get(0)?, name: r.get(1)?, track_count: r.get(2)?, duration_ms: r.get::<_, i64>(3)? as u64, cover_album_id: r.get(4)? })
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
