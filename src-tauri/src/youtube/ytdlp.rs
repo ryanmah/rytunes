@@ -70,8 +70,8 @@ pub fn version(ytdlp: &Path) -> Option<String> {
 }
 
 /// Player clients to try in turn when YouTube refuses a stream (HTTP 403):
-/// the default first, then android_vr (no PO token), web_safari (HLS), tv.
-pub const FALLBACK_CLIENTS: &[Option<&str>] = &[None, Some("android_vr"), Some("web_safari"), Some("tv")];
+/// the default first, then clients that need no proof-of-origin token.
+pub const FALLBACK_CLIENTS: &[Option<&str>] = &[None, Some("visionos"), Some("tv_samsung"), Some("web_safari"), Some("tv")];
 
 pub fn client_args(attempt: usize) -> Vec<String> {
     match FALLBACK_CLIENTS.get(attempt).copied().flatten() {
@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn fallback_clients() {
         assert!(client_args(0).is_empty());
-        assert_eq!(client_args(1), vec!["--extractor-args", "youtube:player_client=android_vr"]);
+        assert_eq!(client_args(1), vec!["--extractor-args", "youtube:player_client=visionos"]);
         assert!(client_args(9).is_empty());
         assert!(is_refused("ERROR: unable to download video data: HTTP Error 403: Forbidden"));
     }

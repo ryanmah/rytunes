@@ -49,10 +49,14 @@ struct State {
     error: Option<String>,
     finished: bool,
     closed: bool,
+    /// Live readers; fetching stops when the last one goes.
+    readers: usize,
 }
 
 struct Shared {
     len: u64,
+    /// The `.part` file while downloading, the final cache file after.
+    path: Mutex<PathBuf>,
     state: Mutex<State>,
     cond: Condvar,
 }
@@ -62,6 +66,34 @@ pub struct StreamReader {
     shared: Arc<Shared>,
     file: Mutex<File>,
     pos: u64,
+}
+
+/// Opens more readers over the same download (to restart decoding).
+#[derive(Clone)]
+pub struct StreamHandle {
+    shared: Arc<Shared>,
+}
+
+impl StreamHandle {
+    pub fn len(&self) -> u64 {
+        self.shared.len
+    }
+    pub fn reader(&self) -> std::io::Result<StreamReader> {
+        let path = self.shared.path.lock().unwrap().clone();
+        let file = File::open(path)?;
+        let mut st = self.shared.state.lock().unwrap();
+        if st.closed {
+            return Err(std::io::Error::other("the stream was closed"));
+        }
+        st.readers += 1;
+        Ok(StreamReader { shared: self.shared.clone(), file: Mutex::new(file), pos: 0 })
+    }
+}
+
+impl StreamReader {
+    pub fn handle(&self) -> StreamHandle {
+        StreamHandle { shared: self.shared.clone() }
+    }
 }
 
 pub struct Opened {
@@ -143,24 +175,46 @@ pub fn open(url: &str, headers: HashMap<String, String>, final_path: &Path) -> R
     writer.set_len(len).map_err(|e| e.to_string())?;
     let reader_file = File::open(&part).map_err(|e| e.to_string())?;
 
-    let shared = Arc::new(Shared { len, state: Mutex::new(State::default()), cond: Condvar::new() });
+    let shared = Arc::new(Shared {
+        len,
+        path: Mutex::new(part.clone()),
+        state: Mutex::new(State { readers: 1, ..State::default() }),
+        cond: Condvar::new(),
+    });
+    let mut writer = writer;
+    let first = if ranged {
+        // Take the first chunk now, so the decoder can start without waiting.
+        let head = first.bytes().map_err(|e| format!("Couldn't start the stream: {e}"))?;
+        store(&shared, &mut writer, 0, &head).map_err(|e| e.to_string())?;
+        None
+    } else {
+        Some(first)
+    };
     let sh = shared.clone();
     let url = url.to_string();
     let final_path = final_path.to_path_buf();
     std::thread::Builder::new()
         .name("rytunes-stream".into())
-        .spawn(move || fetch_loop(http, url, first, ranged, writer, sh, part, final_path))
+        .spawn(move || fetch_loop(http, url, first, writer, sh, part, final_path))
         .map_err(|e| e.to_string())?;
 
     Ok(Opened { reader: StreamReader { shared, file: Mutex::new(reader_file), pos: 0 }, len, hint })
+}
+
+fn store(sh: &Shared, out: &mut File, at: u64, bytes: &[u8]) -> std::io::Result<()> {
+    out.seek(SeekFrom::Start(at))?;
+    out.write_all(bytes)?;
+    let mut st = sh.state.lock().unwrap();
+    st.ranges.add(at, at + bytes.len() as u64);
+    sh.cond.notify_all();
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
 fn fetch_loop(
     http: reqwest::blocking::Client,
     url: String,
-    first: reqwest::blocking::Response,
-    ranged: bool,
+    first: Option<reqwest::blocking::Response>,
     mut out: File,
     sh: Arc<Shared>,
     part: PathBuf,
@@ -172,18 +226,10 @@ fn fetch_loop(
         st.error = Some(msg);
         sh.cond.notify_all();
     };
-    let store = |out: &mut File, at: u64, bytes: &[u8]| -> std::io::Result<()> {
-        out.seek(SeekFrom::Start(at))?;
-        out.write_all(bytes)?;
-        let mut st = sh.state.lock().unwrap();
-        st.ranges.add(at, at + bytes.len() as u64);
-        sh.cond.notify_all();
-        Ok(())
-    };
+    let store = |out: &mut File, at: u64, bytes: &[u8]| store(&sh, out, at, bytes);
 
-    if !ranged {
+    if let Some(mut resp) = first {
         // Server ignores ranges: read straight through.
-        let mut resp = first;
         let mut buf = vec![0u8; 64 * 1024];
         let mut at = 0;
         loop {
@@ -202,14 +248,6 @@ fn fetch_loop(
             }
         }
     } else {
-        match first.bytes() {
-            Ok(b) => {
-                if let Err(e) = store(&mut out, 0, &b) {
-                    return fail(e.to_string());
-                }
-            }
-            Err(e) => return fail(format!("The stream stopped: {e}")),
-        }
         loop {
             // Next gap: from where the reader wants bytes, else the first hole.
             let start = {
@@ -258,7 +296,9 @@ fn fetch_loop(
     let complete = sh.state.lock().unwrap().ranges.total() >= len;
     if complete {
         // Keep it: the next play of this track is a local file.
-        let _ = std::fs::rename(&part, &final_path);
+        if std::fs::rename(&part, &final_path).is_ok() {
+            *sh.path.lock().unwrap() = final_path.clone();
+        }
     }
     let mut st = sh.state.lock().unwrap();
     st.finished = true;
@@ -325,7 +365,10 @@ impl Drop for StreamReader {
     fn drop(&mut self) {
         // Stop fetching when playback moves on. A finished download stays.
         if let Ok(mut st) = self.shared.state.lock() {
-            st.closed = true;
+            st.readers = st.readers.saturating_sub(1);
+            if st.readers == 0 {
+                st.closed = true;
+            }
         }
         self.shared.cond.notify_all();
     }
@@ -339,12 +382,19 @@ mod tests {
 
     /// Tiny HTTP server that honours single Range requests.
     fn serve(data: Vec<u8>) -> String {
+        serve_slow(data, Duration::ZERO, Arc::new(std::sync::atomic::AtomicUsize::new(0)))
+    }
+
+    fn serve_slow(data: Vec<u8>, delay: Duration, hits: Arc<std::sync::atomic::AtomicUsize>) -> String {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
         std::thread::spawn(move || {
             for conn in l.incoming().flatten() {
                 let data = data.clone();
+                let hits = hits.clone();
                 std::thread::spawn(move || {
+                    hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    std::thread::sleep(delay);
                     let mut r = BufReader::new(conn.try_clone().unwrap());
                     let mut range = None;
                     loop {
@@ -408,6 +458,35 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert_eq!(std::fs::read(&final_path).unwrap(), data, "complete download renamed into the cache");
+    }
+
+    /// Time to first audio for a fragmented MP4 over a slow link.
+    /// `RYTUNES_FRAG_M4A=/path/file.m4a cargo test startup -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn startup_latency() {
+        use rodio::Source;
+        let data = std::fs::read(std::env::var("RYTUNES_FRAG_M4A").unwrap()).unwrap();
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let url = serve_slow(data, Duration::from_millis(150), hits.clone()).replace(".mp3", ".m4a");
+        let dir = tempfile::tempdir().unwrap();
+        let t = std::time::Instant::now();
+        let o = open(&url, HashMap::new(), &dir.path().join("a.m4a")).unwrap();
+        let opened = t.elapsed();
+        let handle = o.reader.handle();
+        let mut src = rodio::Decoder::builder().with_data(o.reader).with_byte_len(o.len).with_seekable(false).with_hint("m4a").build().unwrap();
+        let first = src.next();
+        println!("opened in {opened:?}, first sample after {:?} ({first:?}), {} requests", t.elapsed(), hits.load(std::sync::atomic::Ordering::SeqCst));
+        let n = (&mut src).take(44100 * 2 * 30).count();
+        println!("decoded {n} samples straight through by {:?}", t.elapsed());
+        // Seeking: reopen seekable over the same download.
+        let t2 = std::time::Instant::now();
+        let mut s2 = rodio::Decoder::builder().with_data(handle.reader().unwrap()).with_byte_len(handle.len()).with_seekable(true).with_coarse_seek(true).with_hint("m4a").build().unwrap();
+        s2.try_seek(Duration::from_secs(120)).unwrap();
+        let _ = s2.next();
+        println!("reopened and seeked to 2:00 in {:?}", t2.elapsed());
+        drop(src);
+        drop(s2);
     }
 
     #[test]

@@ -59,6 +59,7 @@ export interface NtsChannel { channel: string; streamUrl: string; now: NtsSlot; 
 export interface NtsMixtape { alias: string; title: string; subtitle: string; description: string; streamUrl: string; image: string }
 export interface NtsShow { alias: string; name: string; description: string; image: string; genres: string[]; location: string; frequency: string }
 export interface NtsEpisode { alias: string; showAlias: string; name: string; broadcast: string; image: string; genres: string[]; description: string; audioUrl: string | null; source: string }
+export interface NtsSearch { shows: NtsShow[]; episodes: NtsEpisode[] }
 export interface NtsEpisodePage { episodes: NtsEpisode[]; total: number; offset: number }
 // ---- Podcasts -------------------------------------------------------------------
 export interface Podcast { id: number; feedUrl: string; title: string; author: string; image: string; description: string; episodeCount: number; unplayed: number; latest: number }
@@ -104,6 +105,7 @@ export const api = {
   ytHome: (refresh = false) => invoke<YtHome>('yt_home', { refresh }),
   ntsLive: () => invoke<NtsChannel[]>('nts_live'),
   ntsMixtapes: () => invoke<NtsMixtape[]>('nts_mixtapes'),
+  ntsSearch: (query: string) => invoke<NtsSearch>('nts_search', { query }),
   ntsShows: (refresh = false) => invoke<NtsShow[]>('nts_shows', { refresh }),
   ntsShow: (alias: string) => invoke<NtsShow>('nts_show', { alias }),
   ntsEpisodes: (alias: string, offset = 0) => invoke<NtsEpisodePage>('nts_episodes', { alias, offset }),

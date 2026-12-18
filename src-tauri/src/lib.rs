@@ -128,12 +128,35 @@ fn youtube_stream_url(app: &AppHandle, video_id: &str) -> Result<(String, HashMa
             return Ok((u.clone(), h.clone()));
         }
     }
-    let settings = state.yt_settings();
-    let exe = ytdlp::find_ytdlp(Some(&settings.ytdlp_path))
-        .ok_or("Playing from YouTube Music needs yt-dlp. Install it, or set its location in Settings → YouTube Music.")?;
-    let (u, h) = youtube::download::stream_url(&exe, &settings.cookies_from_browser, video_id)?;
+    let t = std::time::Instant::now();
+    // Fast path: one request to YouTube's player API. Fixture runs use yt-dlp's stand-in.
+    let direct = if cfg!(debug_assertions) && std::env::var_os("RYTUNES_YT_FIXTURES").is_some() {
+        Err("fixtures".to_string())
+    } else {
+        youtube::player::audio_url(video_id)
+    };
+    let (u, h) = match direct {
+        Ok(found) => {
+            log::info!("{video_id}: address from the player API in {:?}", t.elapsed());
+            found
+        }
+        Err(e) => {
+            log::info!("{video_id}: player API lookup failed ({e}); asking yt-dlp");
+            youtube_stream_url_ytdlp(app, video_id)?
+        }
+    };
     state.stream_urls.lock().insert(video_id.to_string(), (u.clone(), h.clone(), std::time::Instant::now()));
     Ok((u, h))
+}
+
+fn youtube_stream_url_ytdlp(app: &AppHandle, video_id: &str) -> Result<(String, HashMap<String, String>), String> {
+    let settings = app.state::<AppState>().yt_settings();
+    let exe = ytdlp::find_ytdlp(Some(&settings.ytdlp_path))
+        .ok_or("Playing from YouTube Music needs yt-dlp. Install it, or set its location in Settings → YouTube Music.")?;
+    let t = std::time::Instant::now();
+    let r = youtube::download::stream_url(&exe, &settings.cookies_from_browser, video_id);
+    log::info!("{video_id}: yt-dlp lookup took {:?}", t.elapsed());
+    r
 }
 
 /// Resolves a non-local queue entry:
@@ -146,12 +169,26 @@ fn resolve_track(app: &AppHandle, cache: &Path, t: &Track) -> Result<Resolved, S
         if let Some(p) = ytdlp::existing_file(&base) {
             return Ok(Resolved::File(p.to_string_lossy().into()));
         }
-        match youtube_stream_url(app, id).and_then(|(url, headers)| stream::open(&url, headers, &base.with_extension("m4a"))) {
-            Ok(o) => return Ok(Resolved::Stream(o)),
+        let started = std::time::Instant::now();
+        let target = base.with_extension("m4a");
+        match youtube_stream_url(app, id).and_then(|(url, headers)| stream::open(&url, headers, &target)) {
+            Ok(o) => {
+                log::info!("{id}: streaming after {:?}", started.elapsed());
+                return Ok(Resolved::Stream(o));
+            }
             Err(e) => {
-                // An expired or refused address: forget it and fall back to downloading first.
-                log::warn!("streaming {id} failed ({e}); downloading instead");
+                // An expired or refused address: forget it, ask yt-dlp, and only then download first.
+                log::warn!("streaming {id} failed ({e})");
                 app.state::<AppState>().stream_urls.lock().remove(id);
+                let via_ytdlp = youtube_stream_url_ytdlp(app, id).and_then(|(url, headers)| {
+                    let o = stream::open(&url, headers.clone(), &target)?;
+                    app.state::<AppState>().stream_urls.lock().insert(id.to_string(), (url, headers, std::time::Instant::now()));
+                    Ok(o)
+                });
+                match via_ytdlp {
+                    Ok(o) => return Ok(Resolved::Stream(o)),
+                    Err(e) => log::warn!("streaming {id} via yt-dlp failed ({e}); downloading instead"),
+                }
             }
         }
         return resolve_youtube(app, cache, t).map(Resolved::File);
@@ -906,6 +943,11 @@ async fn podcast_play(state: State<'_, AppState>, ids: Vec<i64>, start: usize) -
 // ---- Radio (NTS) ---------------------------------------------------------
 
 #[tauri::command]
+async fn nts_search(state: State<'_, AppState>, query: String) -> Res<nts::RadioSearch> {
+    state.nts.search(&query).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
 async fn nts_live(state: State<'_, AppState>) -> Res<Vec<nts::Channel>> {
     state.nts.live().await.map_err(|e| format!("{e:#}"))
 }
@@ -1209,6 +1251,7 @@ pub fn run() {
             podcast_export_opml,
             podcast_play,
             yt_home,
+            nts_search,
             nts_live,
             nts_mixtapes,
             nts_shows,

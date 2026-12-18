@@ -468,5 +468,76 @@
   "location_short": "NYC",
   "location_long": "New York",
   "frequency": "MONTHLY"
+ },
+ "search": {
+  "metadata": {
+   "resultset": {
+    "count": 2,
+    "offset": 0,
+    "limit": 24
+   }
+  },
+  "results": [
+   {
+    "article_type": "episode",
+    "title": "Floating Points",
+    "article": {
+     "path": "/shows/floating-points/episodes/floating-points-21st-september-2026"
+    },
+    "audio_sources": [
+     {
+      "url": "https://soundcloud.com/nts-latest/floating-points-210926",
+      "source": "soundcloud"
+     }
+    ],
+    "description": {
+     "highlight_plain": "Sam Shepherd needs little introduction."
+    },
+    "image": {
+     "large": "https://media.ntslive.co.uk/resize/1600x1600/a.jpeg",
+     "medium": "https://media.ntslive.co.uk/resize/800x800/a.jpeg"
+    },
+    "local_date": "21 Sep 2026",
+    "location": "London",
+    "genres": [
+     {
+      "id": "x",
+      "name": "House"
+     },
+     {
+      "id": "y",
+      "name": "Soul"
+     }
+    ]
+   },
+   {
+    "article_type": "episode",
+    "title": "Floating Points",
+    "article": {
+     "path": "/shows/floating-points/episodes/floating-points-3rd-june-2024"
+    },
+    "audio_sources": [],
+    "description": {
+     "highlight_plain": ""
+    },
+    "image": {
+     "medium": "https://media.ntslive.co.uk/resize/800x800/b.jpeg"
+    },
+    "local_date": "03 Jun 2024",
+    "genres": [
+     {
+      "id": "z",
+      "name": "Soul Jazz"
+     }
+    ]
+   },
+   {
+    "article_type": "show",
+    "title": "Floating Points",
+    "article": {
+     "path": "/shows/floating-points"
+    }
+   }
+  ]
  }
 }

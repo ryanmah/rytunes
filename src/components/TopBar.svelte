@@ -2,6 +2,7 @@
   import { ChevronLeft, ChevronRight, Search, X, User, Disc3, Music } from 'lucide-svelte';
   import { api, type Suggestion } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import DownloadsButton from './DownloadsButton.svelte';
 
   // Typing only asks the library for a few text suggestions (no artwork, no
   // YouTube); the real search runs when Enter is pressed.
@@ -92,12 +93,10 @@
     {/if}
   </div>
   <div class="spacer"></div>
-  {#if app.activeDownloads}
-    <button class="scan dl" onclick={() => app.navigate({ page: 'yt' })}>Downloading {app.activeDownloads} from YouTube Music…</button>
-  {/if}
   {#if app.scan}
     <div class="scan">Scanning {app.scan.done} / {app.scan.total}</div>
   {/if}
+  <DownloadsButton />
 </header>
 
 <style>
@@ -127,5 +126,4 @@
   .detail, .hint { margin-left: auto; font-size: 11px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
   .spacer { flex: 1; }
   .scan { font-size: 12px; color: var(--text-secondary); }
-  .dl:hover { color: #fff; }
 </style>

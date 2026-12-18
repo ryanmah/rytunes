@@ -152,6 +152,8 @@ struct Engine {
     original: Vec<Track>,
     stream: Option<rodio::OutputStream>,
     sink: Option<rodio::Sink>,
+    /// The current track's download, its format hint, and whether its decoder can seek.
+    streaming: Option<(crate::stream::StreamHandle, Option<&'static str>, bool)>,
     rng: Rng,
 }
 
@@ -168,6 +170,7 @@ impl Engine {
             original: vec![],
             stream: None,
             sink: None,
+            streaming: None,
             rng: Rng::new(),
         }
     }
@@ -397,6 +400,7 @@ impl Engine {
     }
 
     fn stop(&mut self) {
+        self.streaming = None;
         if let Some(sink) = self.sink.take() {
             sink.stop();
         }
@@ -406,6 +410,37 @@ impl Engine {
 
     fn seek(&mut self, d: Duration) {
         if self.state.current().map(|t| t.path.starts_with("stream:")).unwrap_or(false) {
+            return;
+        }
+        if let Some((handle, hint, false)) = self.streaming.clone() {
+            // First seek in a stream: reopen it seekable over what has downloaded.
+            let was_playing = self.state.playing;
+            self.state.loading = true;
+            self.publish();
+            let built = handle.reader().map_err(|e| e.to_string()).and_then(|r| build_stream_decoder(r, handle.len(), hint, true).map_err(|e| e.to_string()));
+            self.state.loading = false;
+            match built {
+                Ok(source) => {
+                    if let Some(old) = self.sink.take() {
+                        old.stop();
+                    }
+                    let sink = rodio::Sink::connect_new(self.stream.as_ref().unwrap().mixer());
+                    sink.set_volume(self.state.volume * self.state.volume);
+                    sink.append(source);
+                    if let Err(e) = sink.try_seek(d) {
+                        log::warn!("seek failed: {e}");
+                    }
+                    if was_playing {
+                        sink.play();
+                    } else {
+                        sink.pause();
+                    }
+                    self.state.position_ms = sink.get_pos().as_millis() as u64;
+                    self.sink = Some(sink);
+                    self.streaming = Some((handle, hint, true));
+                }
+                Err(e) => log::warn!("reopening the stream to seek failed: {e}"),
+            }
             return;
         }
         if let Some(sink) = &self.sink {
@@ -424,7 +459,7 @@ impl Engine {
     {
         // Radio episodes and streams may arrive without a known length.
         if self.state.duration_ms == 0 {
-            if let Some(d) = source.total_duration() {
+            if let Some(d) = source.total_duration().filter(|d| !d.is_zero()) {
                 self.state.duration_ms = d.as_millis() as u64;
                 if let Some(t) = self.state.queue.get_mut(i) {
                     t.duration_ms = self.state.duration_ms;
@@ -490,18 +525,24 @@ impl Engine {
             match r {
                 Ok(Resolved::File(p)) => path = p,
                 Ok(Resolved::Stream(o)) => {
-                    let mut b = rodio::Decoder::builder()
-                        .with_data(o.reader)
-                        .with_byte_len(o.len)
-                        .with_seekable(true)
-                        // Jump by byte estimate instead of decoding up to the target,
-                        // so a seek only downloads what's needed.
-                        .with_coarse_seek(true);
-                    if let Some(h) = o.hint {
-                        b = b.with_hint(h);
-                    }
-                    match b.build() {
-                        Ok(source) => self.start(source, i, &track),
+                    // Decode straight through: a seekable MP4 decoder reads
+                    // every fragment of the file before playing, which is as
+                    // slow as downloading first. Seeking reopens it (`seek`).
+                    let resume = track.resume_ms.is_some_and(|m| m > 5000);
+                    let handle = o.reader.handle();
+                    // Files whose index sits at the end can't be read straight through.
+                    let built = match build_stream_decoder(o.reader, o.len, o.hint, resume) {
+                        Err(e) if !resume => {
+                            log::info!("{}: straight-through decoding failed ({e}); reading it seekable", track.title);
+                            handle.reader().map_err(|e| e.to_string()).and_then(|r| build_stream_decoder(r, o.len, o.hint, true).map(|d| (d, true)).map_err(|e| e.to_string()))
+                        }
+                        other => other.map(|d| (d, resume)).map_err(|e| e.to_string()),
+                    };
+                    match built {
+                        Ok((source, seekable)) => {
+                            self.streaming = Some((handle, o.hint, seekable));
+                            self.start(source, i, &track)
+                        }
                         Err(e) => self.state.error = Some(format!("Can't play {}: {e}", track.title)),
                     }
                     return;
@@ -576,4 +617,23 @@ impl std::io::Seek for HttpStream {
             _ => Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "live streams can't seek")),
         }
     }
+}
+
+fn build_stream_decoder(
+    reader: crate::stream::StreamReader,
+    len: u64,
+    hint: Option<&'static str>,
+    seekable: bool,
+) -> Result<rodio::Decoder<crate::stream::StreamReader>, rodio::decoder::DecoderError> {
+    let mut b = rodio::Decoder::builder()
+        .with_data(reader)
+        .with_byte_len(len)
+        .with_seekable(seekable)
+        // Jump by byte estimate instead of decoding up to the target,
+        // so a seek only downloads what's needed.
+        .with_coarse_seek(true);
+    if let Some(h) = hint {
+        b = b.with_hint(h);
+    }
+    b.build()
 }

@@ -221,6 +221,50 @@ pub fn parse_episodes(v: &Value) -> EpisodePage {
     }
 }
 
+/// Episodes from NTS's search (`/search?types[]=episode`).
+pub fn parse_search_episodes(v: &Value) -> Vec<Episode> {
+    v["results"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|e| e["article_type"] == "episode")
+                .filter_map(|e| {
+                    let path = e["article"]["path"].as_str()?;
+                    let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+                    let (show, ep) = match parts.as_slice() {
+                        ["shows", show, "episodes", ep] => (show.to_string(), ep.to_string()),
+                        _ => return None,
+                    };
+                    let src = e["audio_sources"].as_array().and_then(|a| a.first()).cloned().unwrap_or(Value::Null);
+                    let url = s(&src, "url");
+                    let img = &e["image"];
+                    let image = ["medium", "medium_large", "large", "small"].iter().find_map(|k| img[*k].as_str().filter(|u| !u.is_empty())).unwrap_or_default().to_string();
+                    let date = s(e, "local_date");
+                    let broadcast = chrono::NaiveDate::parse_from_str(&date, "%d %b %Y").map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or(date);
+                    Some(Episode {
+                        alias: ep,
+                        show_alias: show,
+                        name: s(e, "title"),
+                        broadcast,
+                        image,
+                        genres: e["genres"].as_array().map(|g| g.iter().filter_map(|x| x["name"].as_str()).map(|x| x.trim().to_string()).collect()).unwrap_or_default(),
+                        description: e["description"]["highlight_plain"].as_str().unwrap_or_default().trim().to_string(),
+                        audio_url: (!url.is_empty()).then_some(url),
+                        source: s(&src, "source"),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RadioSearch {
+    pub shows: Vec<Show>,
+    pub episodes: Vec<Episode>,
+}
+
 pub struct Client {
     http: reqwest::Client,
     cache_dir: PathBuf,
@@ -249,6 +293,39 @@ impl Client {
             return Err(anyhow!("NTS answered {}", resp.status()));
         }
         Ok(resp.json().await?)
+    }
+
+    /// Shows whose name, genres or description match (from the cached show
+    /// list), plus matching episodes from NTS's search.
+    pub async fn search(&self, q: &str) -> Result<RadioSearch> {
+        let needle = q.trim().to_lowercase();
+        let words: Vec<&str> = needle.split_whitespace().collect();
+        let path = format!("/search?q={}&version=2&offset=0&limit=24&types[]=episode", urlencoding::encode(q.trim()));
+        let (shows, episodes) = futures::join!(self.all_shows(false), self.get(&path));
+        let mut shows: Vec<(u8, Show)> = shows
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|sh| {
+                let name = sh.name.to_lowercase();
+                let rank = if name == needle {
+                    0
+                } else if name.contains(&needle) {
+                    1
+                } else if words.iter().all(|w| name.contains(w) || sh.genres.iter().any(|g| g.to_lowercase().contains(w))) {
+                    2
+                } else if words.iter().all(|w| sh.description.to_lowercase().contains(w)) {
+                    3
+                } else {
+                    return None;
+                };
+                Some((rank, sh))
+            })
+            .collect();
+        shows.sort_by_key(|(r, _)| *r);
+        Ok(RadioSearch {
+            shows: shows.into_iter().take(18).map(|(_, s)| s).collect(),
+            episodes: episodes.map(|v| parse_search_episodes(&v)).unwrap_or_default(),
+        })
     }
 
     pub async fn live(&self) -> Result<Vec<Channel>> {
@@ -338,7 +415,9 @@ fn fixture(path: &str) -> Option<Value> {
         return None;
     }
     let all: Value = serde_json::from_str(&std::fs::read_to_string(std::env::var("RYTUNES_NTS_FIXTURES").ok()?).ok()?).ok()?;
-    let key = if path.starts_with("/live") {
+    let key = if path.starts_with("/search") {
+        "search"
+    } else if path.starts_with("/live") {
         "live"
     } else if path.starts_with("/mixtapes") {
         "mixtapes"
@@ -361,6 +440,17 @@ mod tests {
 
     fn fx() -> Value {
         serde_json::from_str(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/nts_responses.json")).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn search_episodes() {
+        let eps = parse_search_episodes(&fx()["search"]);
+        assert_eq!(eps.len(), 2, "shows are skipped");
+        assert_eq!(eps[0].show_alias, "floating-points");
+        assert_eq!(eps[0].alias, "floating-points-21st-september-2026");
+        assert_eq!(eps[0].broadcast, "2026-09-21");
+        assert_eq!(eps[0].genres, vec!["House", "Soul"]);
+        assert!(eps[0].audio_url.is_some() && eps[1].audio_url.is_none());
     }
 
     #[test]
