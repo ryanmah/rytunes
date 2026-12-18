@@ -75,7 +75,11 @@ export function stepLabel(s: Step): string {
     case 'youtube_album': return 'Opening an album';
     case 'list_playlists': return 'Checking your playlists';
     case 'create_playlist': return `Making “${i.name ?? 'a playlist'}”`;
-    case 'add_to_playlist': return 'Adding to a playlist';
+    case 'add_to_playlist': return 'Adding to the playlist';
+    case 'library_issues': return 'Checking your library';
+    case 'find_album_art': return 'Looking for album art';
+    case 'set_album_art': return 'Saving a cover';
+    case 'propose_cleanup': return `Suggesting fixes: ${i.title ?? ''}`;
     case 'play': return 'Starting playback';
     case 'now_playing': return 'Checking what’s playing';
     default: return s.tool;

@@ -83,7 +83,9 @@ struct Job {
 pub trait Host: Send + Sync + 'static {
     fn settings(&self) -> YtSettings;
     fn download_dir(&self) -> Option<PathBuf>;
-    fn imported(&self, path: &Path);
+    /// A song finished (or was already there): add it to the library and to
+    /// any playlist slots waiting for `video_id`.
+    fn imported(&self, path: &Path, video_id: &str);
     fn changed(&self, items: &[DlItem]);
 }
 
@@ -227,7 +229,7 @@ impl Downloader {
     fn run(&self, job: Job) {
         let id = job.track.video_id.clone();
         if let Some(existing) = ytdlp::existing_file(&job.base) {
-            self.host.imported(&existing);
+            self.host.imported(&existing, &id);
             self.update(&id, |i| {
                 i.status = DlStatus::Skipped;
                 i.progress = 100;
@@ -242,7 +244,7 @@ impl Downloader {
             Ok(file)
         }) {
             Ok(file) => {
-                self.host.imported(&file);
+                self.host.imported(&file, &id);
                 self.update(&id, |i| {
                     i.status = DlStatus::Done;
                     i.progress = 100;

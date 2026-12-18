@@ -1,5 +1,6 @@
 // Right-click menus shared by every track and album list.
 import { revealItemInDir, openUrl } from '@tauri-apps/plugin-opener';
+import { ask } from '@tauri-apps/plugin-dialog';
 import { api, joinArtists, ytBrowseUrl, ytWatchUrl, type Album, type Track, type YtAlbum, type YtTrack } from './api';
 import { app, type MenuItem } from './app.svelte';
 
@@ -59,7 +60,31 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
     );
     if (one.youtubeId) items.push({ label: 'Open on music.youtube.com', action: () => openUrl(ytWatchUrl(one.youtubeId!)) });
   }
+  items.push({ separator: true }, { label: one ? 'Delete from library…' : `Delete ${tracks.length} songs from library…`, danger: true, action: () => deleteTracks(tracks) });
   return extra.length ? [...extra, { separator: true }, ...items] : items;
+}
+
+const trashName = () => (navigator.userAgent.includes('Windows') ? 'Recycle Bin' : 'Trash');
+
+function reportRemoval(r: { removed: number; failed: string[] }) {
+  if (r.failed.length) app.notify(`Removed ${r.removed}; ${r.failed.length} couldn't be moved to the ${trashName()}: ${r.failed[0]}`);
+  else app.notify(r.removed === 1 ? `Moved 1 song to the ${trashName()}` : `Moved ${r.removed} songs to the ${trashName()}`);
+}
+
+/** Asks, then moves the songs' files to the trash and removes them from the library and playlists. */
+export async function deleteTracks(tracks: Track[]) {
+  const lib = tracks.filter((t) => t.id > 0);
+  if (!lib.length) return;
+  const what = lib.length === 1 ? `“${lib[0].title}”` : `these ${lib.length} songs`;
+  const ok = await ask(`Delete ${what}? The ${lib.length === 1 ? 'file goes' : 'files go'} to the ${trashName()}, and ${lib.length === 1 ? "it's" : "they're"} removed from your library and playlists.`, { title: 'Delete from library', kind: 'warning', okLabel: 'Delete' });
+  if (!ok) return;
+  try { reportRemoval(await api.deleteTracks(lib.map((t) => t.id))); } catch (e) { app.notify(String(e)); }
+}
+
+export async function deleteAlbum(a: Album) {
+  const ok = await ask(`Delete the album “${a.title}” by ${a.artist} (${a.trackCount} ${a.trackCount === 1 ? 'song' : 'songs'})? The files go to the ${trashName()}, and the songs are removed from your library and playlists.`, { title: 'Delete album', kind: 'warning', okLabel: 'Delete' });
+  if (!ok) return false;
+  try { reportRemoval(await api.deleteAlbum(a.id)); return true; } catch (e) { app.notify(String(e)); return false; }
 }
 
 async function albumTrackIds(a: Album) {
@@ -80,6 +105,8 @@ export function albumMenu(a: Album): MenuItem[] {
     { separator: true },
     { label: `Search “${a.title}” on YouTube Music`, action: () => app.navigate({ page: 'yt', q: `${a.artist} ${a.title}`, tab: 'albums' }) },
     { label: `Search “${a.artist}” on YouTube Music`, action: () => app.navigate({ page: 'yt', q: a.artist, tab: 'artists' }) },
+    { separator: true },
+    { label: 'Delete album…', danger: true, action: async () => { if ((await deleteAlbum(a)) && app.route.page === 'album' && app.route.id === a.id) app.back(); } },
   ];
 }
 

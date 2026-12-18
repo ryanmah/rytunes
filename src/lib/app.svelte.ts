@@ -1,6 +1,6 @@
 // Shared UI state: navigation, library data, the player snapshot, favourites,
 // menus/prompts and backdrop colours.
-import { api, events, type Album, type AddonInfo, type YtAccount, type DlItem, type SyncProgress, type SyncReport, type LibraryInfo, type PlayerState, type Playlist, type SmartKind, type Track, type YtSearch } from './api';
+import { api, events, type Album, type AddonInfo, type YtAccount, type DlItem, type SyncProgress, type SyncReport, type LibraryInfo, type PlayerState, type Playlist, type AiPlaylist, type SmartKind, type Track, type YtSearch } from './api';
 
 export type Route =
   | { page: 'home' }
@@ -17,7 +17,7 @@ export type Route =
   | { page: 'artists'; name?: string }
   | { page: 'artist'; name: string }
   | { page: 'nowPlaying'; tab?: 'lyrics' | 'next' | 'album' }
-  | { page: 'playlists'; id?: number }
+  | { page: 'playlists'; id?: number; ai?: number }
   | { page: 'smart'; kind: SmartKind }
   | { page: 'yt'; q?: string; tab?: 'songs' | 'albums' | 'artists' }
   | { page: 'ytAlbum'; id: string }
@@ -69,6 +69,9 @@ class AppStore {
   search = $state('');
   albums = $state<Album[]>([]);
   playlists = $state<Playlist[]>([]);
+  aiPlaylists = $state<AiPlaylist[]>([]);
+  /** Bumped per album when its cover changes. */
+  coverRevs = $state<Record<string, number>>({});
   info = $state<LibraryInfo | null>(null);
   scan = $state<{ done: number; total: number } | null>(null);
   scanMessage = $state<string | null>(null);
@@ -187,8 +190,8 @@ class AppStore {
   resetTint() { this.backdrop = WARM; }
 
   async refresh() {
-    const [info, albums, playlists, ids] = await Promise.all([api.libraryInfo(), api.albums(), api.playlists(), api.libraryYoutubeIds()]);
-    this.info = info; this.albums = albums; this.playlists = playlists; this.ytInLibrary = new Set(ids);
+    const [info, albums, playlists, ai, ids] = await Promise.all([api.libraryInfo(), api.albums(), api.playlists(), api.aiPlaylists(), api.libraryYoutubeIds()]);
+    this.info = info; this.albums = albums; this.playlists = playlists; this.aiPlaylists = ai; this.ytInLibrary = new Set(ids);
     this.version++;
   }
   private refreshTimer = 0;
@@ -198,7 +201,7 @@ class AppStore {
     this.refreshTimer = window.setTimeout(() => this.refresh(), 400);
   }
   async refreshPlaylists() {
-    this.playlists = await api.playlists();
+    [this.playlists, this.aiPlaylists] = await Promise.all([api.playlists(), api.aiPlaylists()]);
     this.version++;
   }
 
@@ -241,6 +244,7 @@ class AppStore {
     });
     this.checkYtAccount();
     await events.trackPlayed(() => this.version++);
+    await events.coverChanged((id) => { this.coverRevs = { ...this.coverRevs, [id]: (this.coverRevs[id] ?? 0) + 1 }; });
     await events.ytDownloads((items) => (this.downloads = items));
     await events.libraryChanged(() => this.refreshSoon());
     this.downloads = await api.ytDownloads();

@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::library::AiItem;
 use crate::youtube::parser::{YtArtist, YtTrack};
 use crate::{AppState, Command};
 
@@ -42,14 +43,20 @@ pub fn read_info() -> Option<Info> {
 
 // ---- Tools --------------------------------------------------------------
 
-pub const INSTRUCTIONS: &str = "ryTunes is the user's music player. Use these tools to make playlists and recommendations.
+pub const INSTRUCTIONS: &str = "ryTunes is the user's music player. Use these tools to make playlists and recommendations, and to help keep the library tidy.
 
+Playlists and recommendations:
 - Start with listening_profile to learn the user's taste (most-played artists and songs, favourites, recent plays) when a request depends on it (\"based on what I listen to\", \"more like my favourites\").
 - For \"in the style of <artist>\": youtube_artist gives that artist's albums and YouTube Music's related artists; use your own knowledge of the scene too, then search_youtube_music for specific songs by the artists you pick. Prefer a varied, well-sequenced list over many songs by one artist.
-- Check search_library first when the user's own collection may already have fitting songs; library songs play instantly.
-- create_playlist takes library songs (libraryId) and YouTube Music songs (videoId, copied from search results). YouTube songs are downloaded into the user's library and fill in their places as each download finishes; tell the user that. Pass youtube: \"skip\" to use library songs only.
-- play starts music right away (YouTube songs stream without downloading).
-- Aim for 15–30 songs unless asked otherwise. After creating, summarise the playlist briefly (title, a line on the mood, standout picks).";
+- Check search_library first when the user's own collection may already have fitting songs.
+- create_playlist saves your playlist under Playlists → Made by Claude, apart from the user's own playlists. Nothing is downloaded: YouTube Music songs stream when played. The user can press Keep to add it to their library (that downloads its YouTube songs). Don't promise downloads.
+- play starts music right away.
+- Aim for 15–30 songs unless asked otherwise. After creating, summarise briefly (title, a line on the mood, standout picks).
+
+Library cleanup:
+- library_issues lists albums missing cover art, songs with missing tags, likely duplicates and albums split across artist spellings.
+- For missing covers: find_album_art gives candidates; pick the one whose title, artist and year match the album, then set_album_art. It only fills in missing covers. If nothing matches well, say so rather than guessing.
+- Tag fixes and removing duplicates go through propose_cleanup: the user reviews each change in ryTunes and applies what they agree with. Nothing changes until they do. For duplicates, propose removing the lower-quality copy (lower bitrate or lossy when a lossless copy exists; YouTube downloads over local rips) and say why. Never propose removing both copies.";
 
 fn track_schema() -> Value {
     json!({
@@ -108,50 +115,85 @@ pub fn tools() -> Value {
         {
             "name": "list_playlists",
             "title": "List playlists",
-            "description": "The user's ryTunes playlists with ids and sizes.",
+            "description": "The user's own playlists (read only for you) and the playlists you made (aiPlaylists), with ids and sizes.",
             "inputSchema": { "type": "object", "properties": {} },
             "annotations": read_only
         },
         {
             "name": "create_playlist",
             "title": "Create a playlist",
-            "description": "Creates a ryTunes playlist in the given order. Library songs are added now; YouTube Music songs are downloaded into the library and take their places as they finish (unless youtube is \"skip\").",
+            "description": "Saves a playlist under Playlists → Made by Claude, in the given order: library songs and YouTube Music songs (which stream; nothing is downloaded). The user can keep it in their library later.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "name": { "type": "string" },
+                    "note": { "type": "string", "description": "One line on the idea or mood, shown under the title." },
                     "tracks": { "type": "array", "items": track_schema() },
-                    "youtube": { "type": "string", "enum": ["download", "skip"], "description": "What to do with YouTube Music songs (default download)." },
                     "play": { "type": "boolean", "description": "Start playing it right away (default false)." }
                 },
                 "required": ["name", "tracks"]
             },
-            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true }
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
         },
         {
             "name": "add_to_playlist",
-            "title": "Add to a playlist",
-            "description": "Appends songs to an existing ryTunes playlist (id from list_playlists).",
+            "title": "Add to a playlist you made",
+            "description": "Appends songs to one of your playlists (an id from aiPlaylists in list_playlists).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "playlistId": { "type": "integer" },
-                    "tracks": { "type": "array", "items": track_schema() },
-                    "youtube": { "type": "string", "enum": ["download", "skip"] }
+                    "tracks": { "type": "array", "items": track_schema() }
                 },
                 "required": ["playlistId", "tracks"]
             },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
+        },
+        {
+            "name": "library_issues",
+            "title": "Library issues",
+            "description": "What needs tidying in the user's library: albums without cover art, songs with missing tags, likely duplicate songs, and albums split across artist spellings.",
+            "inputSchema": { "type": "object", "properties": { "limit": { "type": "integer", "description": "Items per list (default 40, max 200)." } } },
+            "annotations": read_only
+        },
+        {
+            "name": "find_album_art",
+            "title": "Find album art",
+            "description": "Cover art candidates for a library album (albumId from library_issues), from Apple Music and the Cover Art Archive, with each candidate's title, artist and year so you can pick the right one.",
+            "inputSchema": { "type": "object", "properties": { "albumId": { "type": "string" } }, "required": ["albumId"] },
+            "annotations": { "readOnlyHint": true, "openWorldHint": true }
+        },
+        {
+            "name": "set_album_art",
+            "title": "Save album art",
+            "description": "Downloads a cover (url from find_album_art) and saves it as cover.jpg in the album's folder. Only for albums with no cover; the user can undo it.",
+            "inputSchema": { "type": "object", "properties": { "albumId": { "type": "string" }, "url": { "type": "string" } }, "required": ["albumId", "url"] },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true }
+        },
+        {
+            "name": "propose_cleanup",
+            "title": "Propose library fixes",
+            "description": "Suggests tag fixes and removals for the user to review in ryTunes. Nothing changes until they apply it. Each change: { kind: \"retag\", trackIds, set: { title?, artist?, albumArtist?, album?, year?, trackNo? }, reason } or { kind: \"remove\", trackIds, reason } (moves the files to the trash).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "description": "A short name for this set of fixes." },
+                    "changes": { "type": "array", "items": { "type": "object" } }
+                },
+                "required": ["title", "changes"]
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
         },
         {
             "name": "play",
             "title": "Play now",
-            "description": "Plays songs in ryTunes right away, replacing the queue (YouTube songs stream without downloading). Or pass playlistId to play a playlist.",
+            "description": "Plays songs in ryTunes right away, replacing the queue (YouTube songs stream without downloading). Or pass playlistId (the user's) or aiPlaylistId (yours) to play a playlist.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "tracks": { "type": "array", "items": track_schema() },
                     "playlistId": { "type": "integer" },
+                    "aiPlaylistId": { "type": "integer" },
                     "shuffle": { "type": "boolean" }
                 }
             },
@@ -237,44 +279,74 @@ fn lib_json(t: &crate::library::Track) -> Value {
     json!({ "libraryId": t.id, "title": t.title, "artist": t.artist, "album": t.album, "year": t.year, "durationSec": t.duration_ms / 1000, "plays": t.play_count, "favourite": t.favourite })
 }
 
-/// Fills a playlist from `tracks`, starting at `start`. Returns (added now, downloading, skipped).
-fn fill_playlist(app: &AppHandle, playlist: i64, start: i64, tracks: &[TrackArg], download: bool) -> Result<(usize, usize, Vec<String>), String> {
+/// Turns tool arguments into AI playlist items. Returns (items, skipped).
+fn ai_items(app: &AppHandle, tracks: &[TrackArg]) -> (Vec<AiItem>, Vec<String>) {
     let state = app.state::<AppState>();
-    let (mut now, mut skipped, mut to_download) = (0, vec![], vec![]);
-    {
-        let lib = state.library.lock();
-        for (i, t) in tracks.iter().enumerate() {
-            let pos = start + i as i64;
-            if let Some(id) = t.library_id {
-                match lib.track(id) {
-                    Ok(Some(_)) => {
-                        lib.insert_playlist_item(playlist, pos, id).map_err(|e| e.to_string())?;
-                        now += 1;
-                    }
-                    _ => skipped.push(format!("library song {id} wasn't found")),
-                }
-            } else if let Some(yt) = t.yt() {
-                // Already downloaded?
-                if let Ok(Some(have)) = lib.track_by_youtube_id(&yt.video_id) {
-                    lib.insert_playlist_item(playlist, pos, have.id).map_err(|e| e.to_string())?;
-                    now += 1;
-                } else if download {
-                    lib.add_pending(playlist, pos, &yt.video_id).map_err(|e| e.to_string())?;
-                    to_download.push(yt);
-                } else {
-                    skipped.push(format!("{} (not in the library)", if yt.title.is_empty() { &yt.video_id } else { &yt.title }));
-                }
-            } else {
-                skipped.push("a song with neither libraryId nor videoId".into());
+    let lib = state.library.lock();
+    let (mut items, mut skipped) = (vec![], vec![]);
+    for t in tracks {
+        if let Some(id) = t.library_id {
+            match lib.track(id) {
+                Ok(Some(_)) => items.push(AiItem::Library(id)),
+                _ => skipped.push(format!("library song {id} wasn't found")),
             }
+        } else if let Some(yt) = t.yt() {
+            match lib.track_by_youtube_id(&yt.video_id) {
+                Ok(Some(have)) => items.push(AiItem::Library(have.id)),
+                _ => items.push(AiItem::Youtube(yt)),
+            }
+        } else {
+            skipped.push("a song with neither libraryId nor videoId".into());
         }
     }
-    let downloading = to_download.len();
+    (items, skipped)
+}
+
+/// An AI playlist's songs as queue entries: library tracks, or YouTube songs
+/// that stream (or the library copy, if it's been downloaded since).
+pub fn ai_queue(lib: &crate::library::Library, id: i64) -> anyhow::Result<Vec<crate::library::Track>> {
+    Ok(lib
+        .ai_playlist_items(id)?
+        .into_iter()
+        .filter_map(|it| match it {
+            AiItem::Library(t) => lib.track(t).ok().flatten(),
+            AiItem::Youtube(y) => Some(lib.track_by_youtube_id(&y.video_id).ok().flatten().unwrap_or_else(|| crate::yt_queue_track(&y, ""))),
+        })
+        .collect())
+}
+
+/// Keeps an AI playlist: it becomes one of the user's playlists, and its
+/// YouTube songs download into the library, filling their places as they finish.
+pub fn keep_ai_playlist(app: &AppHandle, id: i64) -> Result<i64, String> {
+    let state = app.state::<AppState>();
+    let e = |e: anyhow::Error| format!("{e:#}");
+    let mut to_download = vec![];
+    let new_id = {
+        let lib = state.library.lock();
+        let pl = lib.ai_playlists().map_err(e)?.into_iter().find(|p| p.id == id).ok_or("That playlist wasn't found.")?;
+        let items = lib.ai_playlist_items(id).map_err(e)?;
+        let new_id = lib.create_playlist(&pl.name, &[]).map_err(e)?;
+        for (pos, it) in items.iter().enumerate() {
+            let pos = pos as i64;
+            match it {
+                AiItem::Library(t) => lib.insert_playlist_item(new_id, pos, *t).map_err(e)?,
+                AiItem::Youtube(y) => match lib.track_by_youtube_id(&y.video_id).map_err(e)? {
+                    Some(have) => lib.insert_playlist_item(new_id, pos, have.id).map_err(e)?,
+                    None => {
+                        lib.add_pending(new_id, pos, &y.video_id).map_err(e)?;
+                        to_download.push(y.clone());
+                    }
+                },
+            }
+        }
+        lib.delete_ai_playlist(id).map_err(e)?;
+        new_id
+    };
     if !to_download.is_empty() {
         state.downloader.enqueue(to_download, "").map_err(|e| format!("{e:#}"))?;
     }
     let _ = app.emit("library-changed", ());
-    Ok((now, downloading, skipped))
+    Ok(new_id)
 }
 
 fn queue_tracks(app: &AppHandle, tracks: &[TrackArg]) -> Vec<crate::library::Track> {
@@ -342,41 +414,75 @@ pub async fn call(app: &AppHandle, name: &str, args: Value) -> Result<Value, Str
             Ok(json!({ "id": id, "title": a.title, "artists": a.artists.iter().map(|x| x.name.clone()).collect::<Vec<_>>(), "year": a.year, "songs": a.tracks.iter().map(yt_json).collect::<Vec<_>>() }))
         }
         "list_playlists" => {
-            let p = state.library.lock().playlists().map_err(e)?;
-            Ok(json!({ "playlists": p.iter().map(|p| json!({ "id": p.id, "name": p.name, "tracks": p.track_count })).collect::<Vec<_>>() }))
+            let lib = state.library.lock();
+            let p = lib.playlists().map_err(e)?;
+            let ai = lib.ai_playlists().map_err(e)?;
+            Ok(json!({
+                "playlists": p.iter().map(|p| json!({ "id": p.id, "name": p.name, "tracks": p.track_count })).collect::<Vec<_>>(),
+                "aiPlaylists": ai.iter().map(|p| json!({ "id": p.id, "name": p.name, "note": p.note, "tracks": p.track_count })).collect::<Vec<_>>(),
+            }))
         }
         "create_playlist" | "add_to_playlist" => {
             let tracks: Vec<TrackArg> = arg(&args, "tracks").ok_or("tracks is required")?;
-            let download = arg::<String>(&args, "youtube").as_deref() != Some("skip");
-            let (id, start, name) = if name == "create_playlist" {
-                let n: String = arg::<String>(&args, "name").filter(|s| !s.trim().is_empty()).ok_or("name is required")?;
-                let id = state.library.lock().create_playlist(n.trim(), &[]).map_err(e)?;
-                (id, 0, n)
-            } else {
-                let id: i64 = arg(&args, "playlistId").ok_or("playlistId is required")?;
+            let (items, skipped) = ai_items(app, &tracks);
+            let (id, pl_name) = {
                 let lib = state.library.lock();
-                let pl = lib.playlists().map_err(e)?.into_iter().find(|p| p.id == id).ok_or("No playlist with that id.")?;
-                (id, lib.playlist_next_position(id).map_err(e)?, pl.name)
+                if name == "create_playlist" {
+                    let n: String = arg::<String>(&args, "name").filter(|s| !s.trim().is_empty()).ok_or("name is required")?;
+                    let note = arg::<String>(&args, "note").unwrap_or_default();
+                    let id = lib.create_ai_playlist(n.trim(), note.trim()).map_err(e)?;
+                    lib.set_ai_playlist_items(id, &items).map_err(e)?;
+                    (id, n.trim().to_string())
+                } else {
+                    let id: i64 = arg(&args, "playlistId").ok_or("playlistId is required")?;
+                    let pl = lib.ai_playlists().map_err(e)?.into_iter().find(|p| p.id == id).ok_or("No playlist of yours with that id (you can only add to aiPlaylists).")?;
+                    lib.add_ai_playlist_items(id, &items).map_err(e)?;
+                    (id, pl.name)
+                }
             };
-            let (now, downloading, skipped) = fill_playlist(app, id, start, &tracks, download)?;
+            let _ = app.emit("library-changed", ());
             if name == "create_playlist" && arg::<bool>(&args, "play").unwrap_or(false) {
-                let q = queue_tracks(app, &tracks);
+                let q = ai_queue(&state.library.lock(), id).map_err(e)?;
                 if !q.is_empty() {
                     state.player.send(Command::Load { queue: q, start: 0 });
                 }
             }
+            let streaming = items.iter().filter(|i| matches!(i, AiItem::Youtube(_))).count();
             Ok(json!({
-                "playlistId": id,
-                "name": name,
-                "addedNow": now,
-                "downloading": downloading,
+                "aiPlaylistId": id,
+                "name": pl_name,
+                "added": items.len(),
+                "fromLibrary": items.len() - streaming,
+                "streaming": streaming,
                 "skipped": skipped,
-                "note": if downloading > 0 { "YouTube Music songs are downloading into the library and will appear in the playlist, in order, as each finishes." } else { "" },
+                "note": "Saved under Playlists → Made by Claude. YouTube Music songs stream; nothing was downloaded. The user can press Keep to add it to their library.",
             }))
+        }
+        "library_issues" => {
+            let limit = arg::<usize>(&args, "limit").unwrap_or(40).clamp(1, 200);
+            crate::cleanup::library_issues(&state.library.lock(), limit).map_err(e)
+        }
+        "find_album_art" => {
+            let id: String = arg(&args, "albumId").ok_or("albumId is required")?;
+            let a = state.library.lock().album(&id).map_err(e)?.ok_or("No album with that id.")?;
+            let found = crate::cleanup::find_art(&a.artist, &a.title).await;
+            Ok(json!({ "album": { "albumId": a.id, "title": a.title, "artist": a.artist, "year": a.year }, "candidates": found }))
+        }
+        "set_album_art" => {
+            let id: String = arg(&args, "albumId").ok_or("albumId is required")?;
+            let url: String = arg(&args, "url").ok_or("url is required")?;
+            crate::cleanup::set_art(app, &id, &url).await
+        }
+        "propose_cleanup" => {
+            let title = arg::<String>(&args, "title").unwrap_or_else(|| "Library fixes".into());
+            let changes: Vec<crate::cleanup::Change> = serde_json::from_value(args.get("changes").cloned().unwrap_or_default()).map_err(|err| format!("changes: {err}"))?;
+            crate::cleanup::propose(app, &title, changes)
         }
         "play" => {
             let shuffle = arg::<bool>(&args, "shuffle").unwrap_or(false);
-            let mut q = if let Some(id) = arg::<i64>(&args, "playlistId") {
+            let mut q = if let Some(id) = arg::<i64>(&args, "aiPlaylistId") {
+                ai_queue(&state.library.lock(), id).map_err(e)?
+            } else if let Some(id) = arg::<i64>(&args, "playlistId") {
                 state.library.lock().playlist_tracks(id).map_err(e)?
             } else {
                 let tracks: Vec<TrackArg> = arg(&args, "tracks").ok_or("tracks or playlistId is required")?;

@@ -17,7 +17,7 @@ use tauri::{AppHandle, Emitter};
 const MODEL: &str = "claude-sonnet-5-5";
 const MAX_TURNS: usize = 16;
 
-const IN_APP: &str = "You are the assistant inside the ryTunes music player. The user sees your tool results as cards (artists, songs, playlists) right under your reply, so keep your text short: a sentence or two on what you made and why, no long lists of songs. When asked for a playlist, create it with create_playlist (don't just describe one). Use the user's language.";
+const IN_APP: &str = "You are the assistant inside the ryTunes music player. The user sees your tool results as cards (artists, songs, playlists) right under your reply, so keep your text short: a sentence or two on what you made and why, no long lists of songs. When asked for a playlist, create it with create_playlist (don't just describe one). Covers you save and fixes you propose also appear as cards, where the user can undo a cover or review and apply fixes, so just point to them. Use the user's language.";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

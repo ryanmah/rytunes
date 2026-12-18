@@ -1,6 +1,9 @@
 <script lang="ts">
-  import { Sparkles, ArrowUp, Check, LoaderCircle, Play, ListMusic, AlertCircle, RotateCcw, Download, User } from 'lucide-svelte';
-  import { api, type AssistantSetup, type YtTrack } from '../lib/api';
+  import { Sparkles, ArrowUp, Check, LoaderCircle, Play, ListMusic, AlertCircle, RotateCcw, User, BookmarkPlus, Undo2, ImageOff, Copy, Tags } from 'lucide-svelte';
+  import { ask } from '@tauri-apps/plugin-dialog';
+  import { api, events, type AssistantSetup, type CleanupProposal, type YtTrack } from '../lib/api';
+  import Cover from './Cover.svelte';
+  import ProposalCard from './ProposalCard.svelte';
   import { app } from '../lib/app.svelte';
   import { assistant, stepLabel, type Turn } from '../lib/assistant.svelte';
   import { renderMarkdown } from '../lib/markdown';
@@ -13,11 +16,28 @@
   $effect(() => { app.resetTint(); });
   $effect(() => { api.assistantSetup().then((s) => (setup = s)); assistant.listen(); });
 
+  // Fixes Claude proposed (here or from Claude Desktop) waiting for review.
+  let proposals = $state<CleanupProposal[]>([]);
+  const loadProposals = () => api.cleanupProposals().then((p) => (proposals = p));
+  $effect(() => {
+    loadProposals();
+    const un = events.cleanupProposals(loadProposals);
+    return () => { un.then((f) => f()); };
+  });
+  const inTurns = $derived(new Set(assistant.turns.flatMap((t) => t.steps.filter((s) => s.tool === 'propose_cleanup' && s.result?.proposalId).map((s) => s.result.proposalId as number))));
+  const waiting = $derived(proposals.filter((p) => p.status === 'open' && !inTurns.has(p.id)));
+  let undone = $state(new Set<string>());
+  async function undoArt(albumId: string) {
+    try { await api.albumArtUndo(albumId); undone = new Set([...undone, albumId]); } catch (e) { app.notify(String(e)); }
+  }
+
   const examples = [
     'A playlist of avant-garde synth music in the style of Caterina Barbieri',
     'Something new that fits what I play most',
     'Artists like my favourites that I don’t have yet',
     'A 40-minute focus mix from my own library',
+    'Find covers for albums missing art',
+    'Tidy up my library: duplicates and messy tags',
   ];
 
   function send(text = prompt) {
@@ -36,18 +56,27 @@
 
   // Cards from what the tools returned.
   type Card =
-    | { kind: 'playlist'; id: number; name: string; added: number; downloading: number }
+    | { kind: 'playlist'; id: number; name: string; added: number; streaming: number }
+    | { kind: 'art'; albumId: string; album: string; artist: string }
+    | { kind: 'issues'; art: number; tags: number; dupes: number; split: number }
+    | { kind: 'proposal'; id: number }
     | { kind: 'artist'; id: string; name: string; related: { id: string; name: string }[] }
     | { kind: 'songs'; title: string; yt: any[]; lib: any[] }
     | { kind: 'playing'; title: string };
   function cards(t: Turn): Card[] {
     const out: Card[] = [];
-    const made = t.steps.some((s) => ['create_playlist', 'add_to_playlist'].includes(s.tool) && s.result?.playlistId);
+    const made = t.steps.some((s) => (['create_playlist', 'add_to_playlist'].includes(s.tool) && s.result?.aiPlaylistId) || ['propose_cleanup', 'set_album_art'].includes(s.tool));
     for (const s of t.steps) {
       const r = s.result;
       if (!r || r.error) continue;
-      if ((s.tool === 'create_playlist' || s.tool === 'add_to_playlist') && r.playlistId) {
-        out.push({ kind: 'playlist', id: r.playlistId, name: r.name, added: r.addedNow, downloading: r.downloading });
+      if ((s.tool === 'create_playlist' || s.tool === 'add_to_playlist') && r.aiPlaylistId) {
+        out.push({ kind: 'playlist', id: r.aiPlaylistId, name: r.name, added: r.added, streaming: r.streaming });
+      } else if (s.tool === 'set_album_art' && r.albumId) {
+        out.push({ kind: 'art', albumId: r.albumId, album: r.album, artist: r.artist });
+      } else if (s.tool === 'library_issues' && r.albumsMissingArt) {
+        out.push({ kind: 'issues', art: r.albumsMissingArt.length, tags: r.tracksWithMissingTags.length, dupes: r.likelyDuplicates.length, split: r.splitAlbums.length });
+      } else if (s.tool === 'propose_cleanup' && r.proposalId) {
+        out.push({ kind: 'proposal', id: r.proposalId });
       } else if (s.tool === 'youtube_artist' && r.id) {
         out.push({ kind: 'artist', id: r.id, name: r.name, related: r.relatedArtists ?? [] });
       } else if (s.tool === 'play' && r.playing) {
@@ -61,17 +90,25 @@
     // One card per playlist / artist, keeping the latest.
     const seen = new Set<string>();
     return out.reverse().filter((c) => {
-      const k = c.kind === 'playlist' ? `p${c.id}` : c.kind === 'artist' ? `a${c.id}` : c.kind === 'songs' ? `s${c.title}` : 'play';
+      const k = c.kind === 'playlist' ? `p${c.id}` : c.kind === 'artist' ? `a${c.id}` : c.kind === 'songs' ? `s${c.title}` : c.kind === 'art' ? `c${c.albumId}` : c.kind === 'proposal' ? `f${c.id}` : c.kind;
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     }).reverse();
   }
   const toYt = (s: any): YtTrack => ({ videoId: s.videoId, title: s.title, artists: (s.artists ?? []).map((n: string) => ({ name: n, id: '' })), album: s.album ?? '', albumId: s.albumId ?? '', durationSec: s.durationSec ?? 0, year: s.year ?? null, trackNo: null, thumbnail: '', available: true } as YtTrack);
+  const exists = (id: number) => app.aiPlaylists.some((p) => p.id === id);
   async function playPlaylist(id: number) {
-    const tracks = await api.playlistTracks(id);
-    if (tracks.length) api.playTracks(tracks.map((t) => t.id), 0);
-    else app.notify('Its songs are still downloading');
+    try { await api.aiPlaylistPlay(id); } catch { app.notify('That playlist was kept or deleted; find it under Playlists'); }
+  }
+  async function keep(id: number, name: string, streaming: number) {
+    const msg = streaming
+      ? `Keep “${name}” as one of your playlists? Its ${streaming === 1 ? 'YouTube Music song' : `${streaming} YouTube Music songs`} will be downloaded into your library.`
+      : `Keep “${name}” as one of your playlists?`;
+    if (!(await ask(msg, { title: 'Keep playlist', okLabel: 'Keep' }))) return;
+    const pid = await api.aiPlaylistKeep(id);
+    await app.refreshPlaylists();
+    app.navigate({ page: 'playlists', id: pid });
   }
   const engineName = (e: string) => (e === 'api' ? 'Claude (API)' : e === 'claude-code' ? 'Claude Code' : '');
 </script>
@@ -100,7 +137,11 @@
       {#if assistant.busy}<LoaderCircle size={18} class="spin" />{:else}<ArrowUp size={18} />{/if}
     </button>
   </form>
-  {#if setup?.engine}<div class="via">Using {engineName(setup.engine)} (<button class="lnk" onclick={() => app.navigate({ page: 'settings' })}>change</button>) · knows your library and listening history · YouTube songs it picks are downloaded into your library</div>{/if}
+  {#if setup?.engine}<div class="via">Using {engineName(setup.engine)} (<button class="lnk" onclick={() => app.navigate({ page: 'settings' })}>change</button>) · knows your library and listening history · its playlists stream from YouTube Music until you keep them</div>{/if}
+
+  {#each waiting as p (p.id)}
+    <div class="waiting"><div class="cm">Waiting for your review</div><ProposalCard proposal={p} onchange={loadProposals} /></div>
+  {/each}
 
   {#if !assistant.turns.length}
     <div class="examples">
@@ -131,11 +172,33 @@
             <span class="plicon"><ListMusic size={26} /></span>
             <div class="ctext">
               <div class="ct">{c.name}</div>
-              <div class="cm">{c.added} {c.added === 1 ? 'song' : 'songs'} ready{#if c.downloading} · <Download size={11} /> {c.downloading} downloading into place{/if}</div>
+              <div class="cm">{#if exists(c.id)}Made by Claude · {c.added} {c.added === 1 ? 'song' : 'songs'}{#if c.streaming} · {c.streaming} streaming from YouTube Music{/if}{:else}Kept or deleted{/if}</div>
             </div>
-            <button class="pill selected" onclick={() => playPlaylist(c.id)}><Play size={13} fill="currentColor" /> Play</button>
-            <button class="pill" onclick={() => app.navigate({ page: 'playlists', id: c.id })}>Open</button>
+            {#if exists(c.id)}
+              <button class="pill selected" onclick={() => playPlaylist(c.id)}><Play size={13} fill="currentColor" /> Play</button>
+              <button class="pill" onclick={() => app.navigate({ page: 'playlists', ai: c.id })}>Open</button>
+              <button class="pill" title="Make it one of your playlists" onclick={() => keep(c.id, c.name, c.streaming)}><BookmarkPlus size={13} /> Keep</button>
+            {/if}
           </div>
+        {:else if c.kind === 'art'}
+          <div class="card pl">
+            <span class="artthumb">{#if undone.has(c.albumId)}<ImageOff size={22} />{:else}<Cover albumId={c.albumId} radius={6} />{/if}</span>
+            <div class="ctext">
+              <button class="ct lnk2" onclick={() => app.navigate({ page: 'album', id: c.albumId })}>{c.album}</button>
+              <div class="cm">{c.artist} · {undone.has(c.albumId) ? 'cover removed' : 'cover saved to the album folder'}</div>
+            </div>
+            {#if !undone.has(c.albumId)}<button class="pill" onclick={() => undoArt(c.albumId)}><Undo2 size={13} /> Undo</button>{/if}
+          </div>
+        {:else if c.kind === 'issues'}
+          <div class="card issues">
+            <span><ImageOff size={14} /> {c.art} {c.art === 1 ? 'album' : 'albums'} without a cover</span>
+            <span><Tags size={14} /> {c.tags} {c.tags === 1 ? 'song' : 'songs'} with missing tags</span>
+            <span><Copy size={14} /> {c.dupes} likely {c.dupes === 1 ? 'duplicate' : 'duplicates'}</span>
+            {#if c.split}<span>{c.split} split {c.split === 1 ? 'album' : 'albums'}</span>{/if}
+          </div>
+        {:else if c.kind === 'proposal'}
+          {@const p = proposals.find((x) => x.id === c.id)}
+          {#if p}<ProposalCard proposal={p} onchange={loadProposals} />{/if}
         {:else if c.kind === 'artist'}
           <div class="card artist">
             <button class="aname" onclick={() => app.navigate({ page: 'ytArtist', id: c.id })}>{c.name}</button>
@@ -204,6 +267,13 @@
   .song:hover { background: rgba(255, 255, 255, 0.05); }
   .song b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .song span { color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .artthumb { width: 54px; height: 54px; border-radius: 6px; overflow: hidden; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: var(--bg-control); }
+  .artthumb :global(*) { width: 100%; height: 100%; }
+  .lnk2 { text-align: left; max-width: 100%; display: block; }
+  .lnk2:hover { text-decoration: underline; }
+  .issues { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--text-secondary); }
+  .issues span { display: inline-flex; align-items: center; gap: 6px; }
+  .waiting { margin-top: 16px; }
   .playing { display: flex; align-items: center; gap: 8px; font-size: 13px; }
   .a { font-size: 14px; line-height: 1.6; color: var(--text-primary, #fff); margin: 10px 0 4px; }
   .a :global(p) { margin: 0 0 8px; }

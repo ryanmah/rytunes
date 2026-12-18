@@ -111,7 +111,7 @@
         {:else if app.route.page === 'nowPlaying'}
           <NowPlayingPage tab={app.route.tab} />
         {:else if app.route.page === 'playlists'}
-          <PlaylistsPage id={app.route.id} />
+          <PlaylistsPage id={app.route.id} ai={app.route.ai} />
         {:else if app.route.page === 'smart'}
           <SmartPage kind={app.route.kind} />
         {:else if app.route.page === 'yt'}

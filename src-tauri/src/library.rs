@@ -382,6 +382,17 @@ fn migrate(conn: &Connection) -> Result<()> {
              PRAGMA user_version = 5;",
         )?;
     }
+    if version < 6 {
+        // Playlists Claude makes: kept apart from the user's own, with YouTube
+        // songs stored as references (streamed, never downloaded) until kept.
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS ai_playlists (id INTEGER PRIMARY KEY, name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS ai_playlist_items (playlist_id INTEGER NOT NULL, position INTEGER NOT NULL, track_id INTEGER, yt TEXT);
+             CREATE INDEX IF NOT EXISTS ai_playlist_items_pl ON ai_playlist_items (playlist_id, position);
+             CREATE TABLE IF NOT EXISTS cleanup_proposals (id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open', body TEXT NOT NULL);
+             PRAGMA user_version = 6;",
+        )?;
+    }
     Ok(())
 }
 
@@ -650,6 +661,35 @@ pub struct Playlist {
     pub name: String,
     pub track_count: u32,
     pub duration_ms: u64,
+}
+
+/// A playlist Claude made (see `ai_playlists`).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiPlaylist {
+    pub id: i64,
+    pub name: String,
+    pub note: String,
+    pub track_count: u32,
+    pub created_at: i64,
+}
+
+/// One song in an AI playlist: a library track, or a YouTube Music song that
+/// streams when played.
+#[derive(Debug, Clone)]
+pub enum AiItem {
+    Library(i64),
+    Youtube(crate::youtube::parser::YtTrack),
+}
+
+/// A set of library changes Claude suggested, waiting for the user.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredProposal {
+    pub id: i64,
+    pub created_at: i64,
+    pub status: String,
+    pub body: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Copy, serde::Deserialize, PartialEq, Eq)]
@@ -1187,17 +1227,6 @@ impl Library {
         Ok(ids.into_iter().filter_map(|t| self.track(t).ok().flatten()).collect())
     }
 
-    /// The next free position in a playlist, counting slots still downloading.
-    pub fn playlist_next_position(&self, id: i64) -> Result<i64> {
-        Ok(self.conn.query_row(
-            "SELECT MAX(p) FROM (SELECT MAX(position) AS p FROM playlist_items WHERE playlist_id = ?1
-                                 UNION ALL SELECT MAX(position) FROM playlist_pending WHERE playlist_id = ?1)",
-            [id],
-            |r| r.get::<_, Option<i64>>(0),
-        )?
-        .map_or(0, |p| p + 1))
-    }
-
     pub fn insert_playlist_item(&self, id: i64, position: i64, track_id: i64) -> Result<()> {
         self.conn.execute("INSERT INTO playlist_items (playlist_id, position, track_id) VALUES (?1, ?2, ?3)", params![id, position, track_id])?;
         Ok(())
@@ -1210,15 +1239,14 @@ impl Library {
     }
 
     /// Puts a just-downloaded song into the playlist slots waiting for it.
-    pub fn fill_pending(&self, track: &Track) -> Result<usize> {
-        let Some(yt) = &track.youtube_id else { return Ok(0) };
+    pub fn fill_pending(&self, track_id: i64, yt: &str) -> Result<usize> {
         let slots: Vec<(i64, i64)> = {
             let mut stmt = self.conn.prepare("SELECT playlist_id, position FROM playlist_pending WHERE youtube_id = ?1")?;
             let rows = stmt.query_map([yt], |r| Ok((r.get(0)?, r.get(1)?)))?;
             rows.filter_map(|r| r.ok()).collect()
         };
         for (pl, pos) in &slots {
-            self.insert_playlist_item(*pl, *pos, track.id)?;
+            self.insert_playlist_item(*pl, *pos, track_id)?;
         }
         self.conn.execute("DELETE FROM playlist_pending WHERE youtube_id = ?1", [yt])?;
         Ok(slots.len())
@@ -1259,6 +1287,164 @@ impl Library {
             "favourites": favourites,
             "playlists": playlists,
         }))
+    }
+
+    // ---- AI playlists ------------------------------------------------------
+
+    pub fn ai_playlists(&self) -> Result<Vec<AiPlaylist>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.name, p.note, COUNT(i.position), p.created_at FROM ai_playlists p
+             LEFT JOIN ai_playlist_items i ON i.playlist_id = p.id GROUP BY p.id ORDER BY p.created_at DESC, p.id DESC",
+        )?;
+        let rows = stmt.query_map([], |r| Ok(AiPlaylist { id: r.get(0)?, name: r.get(1)?, note: r.get(2)?, track_count: r.get(3)?, created_at: r.get(4)? }))?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn create_ai_playlist(&self, name: &str, note: &str) -> Result<i64> {
+        self.conn.execute("INSERT INTO ai_playlists (name, note, created_at) VALUES (?1, ?2, ?3)", params![name, note, now_secs()])?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn rename_ai_playlist(&self, id: i64, name: &str) -> Result<()> {
+        self.conn.execute("UPDATE ai_playlists SET name = ?2 WHERE id = ?1", params![id, name])?;
+        Ok(())
+    }
+
+    pub fn delete_ai_playlist(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM ai_playlist_items WHERE playlist_id = ?1", [id])?;
+        self.conn.execute("DELETE FROM ai_playlists WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn ai_playlist_items(&self, id: i64) -> Result<Vec<AiItem>> {
+        let mut stmt = self.conn.prepare("SELECT track_id, yt FROM ai_playlist_items WHERE playlist_id = ?1 ORDER BY position")?;
+        let rows = stmt.query_map([id], |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<String>>(1)?)))?;
+        Ok(rows
+            .filter_map(|r| r.ok())
+            .filter_map(|(t, yt)| match (t, yt) {
+                (Some(t), _) => Some(AiItem::Library(t)),
+                (None, Some(j)) => serde_json::from_str(&j).ok().map(AiItem::Youtube),
+                _ => None,
+            })
+            .collect())
+    }
+
+    pub fn set_ai_playlist_items(&self, id: i64, items: &[AiItem]) -> Result<()> {
+        self.conn.execute("DELETE FROM ai_playlist_items WHERE playlist_id = ?1", [id])?;
+        self.append_ai_items(id, 0, items)
+    }
+
+    pub fn add_ai_playlist_items(&self, id: i64, items: &[AiItem]) -> Result<()> {
+        let start: i64 = self
+            .conn
+            .query_row("SELECT MAX(position) FROM ai_playlist_items WHERE playlist_id = ?1", [id], |r| r.get::<_, Option<i64>>(0))?
+            .map_or(0, |p| p + 1);
+        self.append_ai_items(id, start, items)
+    }
+
+    fn append_ai_items(&self, id: i64, start: i64, items: &[AiItem]) -> Result<()> {
+        let mut stmt = self.conn.prepare("INSERT INTO ai_playlist_items (playlist_id, position, track_id, yt) VALUES (?1, ?2, ?3, ?4)")?;
+        for (i, it) in items.iter().enumerate() {
+            let pos = start + i as i64;
+            match it {
+                AiItem::Library(t) => stmt.execute(params![id, pos, t, Option::<String>::None])?,
+                AiItem::Youtube(y) => stmt.execute(params![id, pos, Option::<i64>::None, serde_json::to_string(y)?])?,
+            };
+        }
+        Ok(())
+    }
+
+    // ---- Removing music ----------------------------------------------------
+
+    /// Forgets tracks (after their files went to the trash): out of the
+    /// library, playlists, AI playlists and pending slots.
+    pub fn forget_tracks(&self, ids: &[i64]) -> Result<()> {
+        for id in ids {
+            self.conn.execute("DELETE FROM playlist_items WHERE track_id = ?1", [id])?;
+            self.conn.execute("DELETE FROM ai_playlist_items WHERE track_id = ?1", [id])?;
+            self.conn.execute("DELETE FROM tracks WHERE id = ?1", [id])?;
+        }
+        Ok(())
+    }
+
+    /// Every library path, for checks that a file still belongs to the library.
+    pub fn track_paths(&self, ids: &[i64]) -> Result<Vec<(i64, String)>> {
+        Ok(self.tracks(ids)?.into_iter().map(|t| (t.id, t.path)).collect())
+    }
+
+    // ---- Cleanup proposals -------------------------------------------------
+
+    pub fn add_proposal(&self, body: &serde_json::Value) -> Result<i64> {
+        self.conn.execute("INSERT INTO cleanup_proposals (created_at, body) VALUES (?1, ?2)", params![now_secs(), body.to_string()])?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn proposals(&self, open_only: bool) -> Result<Vec<StoredProposal>> {
+        let sql = if open_only {
+            "SELECT id, created_at, status, body FROM cleanup_proposals WHERE status = 'open' ORDER BY id DESC"
+        } else {
+            "SELECT id, created_at, status, body FROM cleanup_proposals ORDER BY id DESC LIMIT 50"
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map([], |r| {
+            let body: String = r.get(3)?;
+            Ok(StoredProposal { id: r.get(0)?, created_at: r.get(1)?, status: r.get(2)?, body: serde_json::from_str(&body).unwrap_or_default() })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn proposal(&self, id: i64) -> Result<Option<StoredProposal>> {
+        Ok(self.proposals(false)?.into_iter().find(|p| p.id == id))
+    }
+
+    pub fn set_proposal_status(&self, id: i64, status: &str) -> Result<()> {
+        self.conn.execute("UPDATE cleanup_proposals SET status = ?2 WHERE id = ?1", params![id, status])?;
+        Ok(())
+    }
+
+    /// Tracks whose tags look missing: unknown artist/album, or a title that's
+    /// just the file name.
+    pub fn untagged_tracks(&self, limit: usize) -> Result<Vec<Track>> {
+        self.query_tracks(
+            "WHERE LOWER(artist) IN ('', 'unknown artist') OR LOWER(album) IN ('', 'unknown album')
+                OR LOWER(album_artist) IN ('', 'unknown artist')
+                OR (path LIKE '%' || title || '.%')
+             ORDER BY path LIMIT ?1",
+            [limit as i64],
+        )
+    }
+
+    /// Groups of tracks that look like the same song (same artist and title,
+    /// lengths within 3 seconds).
+    pub fn duplicate_groups(&self, limit: usize) -> Result<Vec<Vec<Track>>> {
+        let all = self.query_tracks("ORDER BY LOWER(artist), LOWER(title), duration_ms", [])?;
+        let norm = |s: &str| {
+            let s = s.to_lowercase();
+            let s = s.split(" (").next().unwrap_or(&s).split(" [").next().unwrap_or(&s).to_string();
+            s.chars().filter(|c| c.is_alphanumeric()).collect::<String>()
+        };
+        let mut groups: Vec<Vec<Track>> = vec![];
+        let mut cur: Vec<Track> = vec![];
+        for t in all {
+            let same = cur.last().is_some_and(|p: &Track| {
+                norm(&p.artist) == norm(&t.artist) && norm(&p.title) == norm(&t.title) && !norm(&t.title).is_empty() && t.duration_ms.abs_diff(p.duration_ms) <= 3000
+            });
+            if !same {
+                if cur.len() > 1 {
+                    groups.push(std::mem::take(&mut cur));
+                    if groups.len() >= limit {
+                        return Ok(groups);
+                    }
+                }
+                cur.clear();
+            }
+            cur.push(t);
+        }
+        if cur.len() > 1 {
+            groups.push(cur);
+        }
+        groups.truncate(limit);
+        Ok(groups)
     }
 
     pub fn add_to_playlist(&self, id: i64, track_ids: &[i64]) -> Result<()> {
@@ -1382,6 +1568,25 @@ mod tests {
         assert!(credits("Harbor & Ash", "Harbor & Ash"));
         assert!(credits("Song (feat. Nile Rodgers)", "nile rodgers") == false);
         assert!(!credits("2Pac", "Pac"));
+    }
+
+    #[test]
+    fn ai_playlists_hold_library_and_streaming_songs() {
+        let lib = Library::open_in_memory().unwrap();
+        lib.conn.execute("INSERT INTO tracks (path, title, artist, album, album_artist, album_id) VALUES ('/m/a.flac', 'A', 'X', 'Al', 'X', 'x|al')", []).unwrap();
+        let tid = lib.conn.last_insert_rowid();
+        let id = lib.create_ai_playlist("Spirals", "arpeggios").unwrap();
+        let yt = crate::youtube::parser::YtTrack { video_id: "abc".into(), title: "Fantas".into(), ..Default::default() };
+        lib.set_ai_playlist_items(id, &[AiItem::Youtube(yt), AiItem::Library(tid)]).unwrap();
+        lib.add_ai_playlist_items(id, &[AiItem::Library(tid)]).unwrap();
+        let items = lib.ai_playlist_items(id).unwrap();
+        assert_eq!(items.len(), 3);
+        assert!(matches!(&items[0], AiItem::Youtube(y) if y.title == "Fantas"));
+        assert_eq!(lib.ai_playlists().unwrap()[0].track_count, 3);
+        assert!(lib.playlists().unwrap().is_empty(), "kept apart from the user's playlists");
+        lib.forget_tracks(&[tid]).unwrap();
+        assert_eq!(lib.ai_playlist_items(id).unwrap().len(), 1, "a removed song leaves AI playlists too");
+        assert!(lib.track(tid).unwrap().is_none());
     }
 
     #[test]

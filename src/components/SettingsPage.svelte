@@ -214,7 +214,7 @@
                 <button class="pill small" type="submit" disabled={!apiKey.trim()}>Save</button>
                 {#if aSetup?.hasApiKey}<button class="pill small" type="button" onclick={removeApiKey}>Remove</button>{/if}
               </form>
-              <div class="src">ryTunes opens by itself when Claude needs it. YouTube Music songs Claude picks are downloaded into your library and fill in their playlist spots as they finish.</div>
+              <div class="src">ryTunes opens by itself when Claude needs it. Claude’s playlists go under Playlists → Made by Claude and stream from YouTube Music; nothing is downloaded until you press Keep. Claude can also find missing album art and suggest library fixes that you review before anything changes.</div>
             </div>
           {/if}
         </div>

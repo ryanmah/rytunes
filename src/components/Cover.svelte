@@ -1,12 +1,15 @@
 <script lang="ts">
   import { Disc3 } from 'lucide-svelte';
   import { coverUrl } from '../lib/api';
+  import { app } from '../lib/app.svelte';
   // `url` (a remote image, e.g. YouTube Music artwork) wins over the album's local cover.
   let { albumId = null, url = null, size = '100%', radius = 4 }:
     { albumId?: string | null; url?: string | null; size?: string; radius?: number } = $props();
   let failed = $state(false);
-  $effect(() => { albumId; url; failed = false; });
-  const src = $derived(url || (albumId && !albumId.startsWith('yt:') ? coverUrl(albumId) : null));
+  // A cover that changed (saved or undone) gets a fresh address past the image cache.
+  const rev = $derived(albumId ? app.coverRevs[albumId] ?? 0 : 0);
+  $effect(() => { albumId; url; rev; failed = false; });
+  const src = $derived(url || (albumId && !albumId.startsWith('yt:') ? coverUrl(albumId) + (rev ? `?r=${rev}` : '') : null));
 </script>
 
 <div class="cover" style:width={size} style:border-radius="{radius}px">

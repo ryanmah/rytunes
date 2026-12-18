@@ -79,6 +79,11 @@ impl CoverCache {
         Ok(out)
     }
 
+    /// Drops one cached cover, e.g. after its art changed.
+    pub fn forget(&self, key: &str) {
+        let _ = std::fs::remove_file(self.path_for(key));
+    }
+
     #[allow(dead_code)]
     pub fn clear(&self) {
         let _ = std::fs::remove_dir_all(&self.dir);

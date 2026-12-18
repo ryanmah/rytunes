@@ -11,6 +11,16 @@ export interface Track {
 }
 export interface ArtistSummary { name: string; albumCount: number; trackCount: number; durationMs: number; coverAlbumId: string }
 export interface Playlist { id: number; name: string; trackCount: number; durationMs: number }
+/** A playlist Claude made: kept apart from yours; its YouTube songs stream until you keep it. */
+export interface AiPlaylist { id: number; name: string; note: string; trackCount: number; createdAt: number }
+export interface RemoveReport { removed: number; failed: string[] }
+export interface ApplyReport { retagged: number; removed: number; failed: string[] }
+export interface ProposalTrack {
+  libraryId: number; title: string; artist: string; albumArtist: string; album: string; year: number | null;
+  trackNo: number | null; durationSec: number; format: string; bitrateKbps: number | null; file: string | null; fromYoutube: boolean;
+}
+export interface ProposalChange { kind: 'retag' | 'remove'; trackIds: number[]; set?: Record<string, string | number>; reason: string; tracks: ProposalTrack[] }
+export interface CleanupProposal { id: number; createdAt: number; status: 'open' | 'applied' | 'dismissed'; body: { title: string; changes: ProposalChange[] } }
 export type SmartKind = 'newest' | 'mostPlayed' | 'neverPlayed' | 'favourites';
 export interface Lyrics { synced: boolean; lines: { timeMs: number | null; text: string }[]; source: string }
 export interface TrackDetails { bitDepth: number | null; channels: number | null; fileSize: number }
@@ -162,6 +172,19 @@ export const api = {
   renamePlaylist: (id: number, name: string) => invoke<void>('rename_playlist', { id, name }),
   deletePlaylist: (id: number) => invoke<void>('delete_playlist', { id }),
   playlistTracks: (id: number) => invoke<Track[]>('playlist_tracks', { id }),
+  aiPlaylists: () => invoke<AiPlaylist[]>('ai_playlists'),
+  aiPlaylistTracks: (id: number) => invoke<Track[]>('ai_playlist_tracks', { id }),
+  aiPlaylistPlay: (id: number, start?: number, shuffle?: boolean) => invoke<void>('ai_playlist_play', { id, start, shuffle }),
+  aiPlaylistSet: (id: number, positions: number[]) => invoke<void>('ai_playlist_set', { id, positions }),
+  aiPlaylistRename: (id: number, name: string) => invoke<void>('ai_playlist_rename', { id, name }),
+  aiPlaylistDelete: (id: number) => invoke<void>('ai_playlist_delete', { id }),
+  aiPlaylistKeep: (id: number) => invoke<number>('ai_playlist_keep', { id }),
+  deleteTracks: (ids: number[]) => invoke<RemoveReport>('delete_tracks', { ids }),
+  deleteAlbum: (id: string) => invoke<RemoveReport>('delete_album', { id }),
+  cleanupProposals: () => invoke<CleanupProposal[]>('cleanup_proposals'),
+  cleanupApply: (id: number, accepted: number[]) => invoke<ApplyReport>('cleanup_apply', { id, accepted }),
+  cleanupDismiss: (id: number) => invoke<void>('cleanup_dismiss', { id }),
+  albumArtUndo: (albumId: string) => invoke<void>('album_art_undo', { albumId }),
   addToPlaylist: (id: number, trackIds: number[]) => invoke<void>('add_to_playlist', { id, trackIds }),
   setPlaylistTracks: (id: number, trackIds: number[]) => invoke<void>('set_playlist_tracks', { id, trackIds }),
   playTracks: (ids: number[], start?: number, shuffle?: boolean) => invoke<void>('play_tracks', { ids, start, shuffle }),
@@ -220,6 +243,8 @@ export interface AssistantEvent { turn: number; kind: 'status' | 'tool' | 'text'
 export interface ImportReport { added: number; skipped: number; failed: string[] }
 export const events = {
   assistant: (f: (e: AssistantEvent) => void) => listen<AssistantEvent>('assistant-event', (e) => f(e.payload)),
+  cleanupProposals: (f: () => void) => listen('cleanup-proposals', () => f()),
+  coverChanged: (f: (albumId: string) => void) => listen<string>('cover-changed', (e) => f(e.payload)),
   importProgress: (f: (p: { done: number; total: number; current: string | null }) => void) => listen<{ done: number; total: number; current: string | null }>('import-progress', (e) => f(e.payload)),
   importDone: (f: (r: ImportReport) => void) => listen<ImportReport>('import-done', (e) => f(e.payload)),
   updateProgress: (f: (p: { done: number; total: number }) => void) => listen<{ done: number; total: number }>('update-progress', (e) => f(e.payload)),

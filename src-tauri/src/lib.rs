@@ -3,6 +3,7 @@
 //! `cover://` URI scheme for album art.
 
 mod addons;
+mod cleanup;
 mod covers;
 mod import;
 mod mcp;
@@ -36,7 +37,7 @@ use youtube::download::{DlItem, Downloader, Host, YtSettings};
 use youtube::parser::{join_artists, YtAlbum, YtArtistPage, YtTrack};
 use youtube::ytdlp;
 
-const FOLDER_KEY: &str = "library_folder";
+pub(crate) const FOLDER_KEY: &str = "library_folder";
 const YT_KEY: &str = "youtube";
 
 /// Stream addresses from yt-dlp by video id, reused for a few hours.
@@ -82,13 +83,13 @@ impl Host for AppHost {
         }
         current_folder(&state).map(PathBuf::from)
     }
-    fn imported(&self, path: &Path) {
+    fn imported(&self, path: &Path, video_id: &str) {
         let state = self.app.state::<AppState>();
         let lib = state.library.lock();
         match lib.import_file(path) {
             // Playlists the assistant made may be waiting for this song.
             Ok(t) => {
-                if let Ok(n) = lib.fill_pending(&t) {
+                if let Ok(n) = lib.fill_pending(t.id, video_id) {
                     if n > 0 {
                         log::info!("added {} to {n} playlist(s) after downloading", t.title);
                     }
@@ -1513,6 +1514,102 @@ async fn radio_play_episodes(state: State<'_, AppState>, episodes: Vec<nts::Epis
 }
 
 /// Plays YouTube Music results; each track is fetched when its turn comes.
+// ---- AI playlists, removing music, cleanup --------------------------------
+
+#[tauri::command]
+fn ai_playlists(state: State<AppState>) -> Res<Vec<library::AiPlaylist>> {
+    state.library.lock().ai_playlists().map_err(err)
+}
+
+/// An AI playlist's songs; YouTube songs come as streaming entries (negative ids).
+#[tauri::command]
+fn ai_playlist_tracks(state: State<AppState>, id: i64) -> Res<Vec<Track>> {
+    mcp::ai_queue(&state.library.lock(), id).map_err(err)
+}
+
+#[tauri::command]
+fn ai_playlist_play(state: State<AppState>, id: i64, start: Option<usize>, shuffle: Option<bool>) -> Res<()> {
+    let mut queue = mcp::ai_queue(&state.library.lock(), id).map_err(err)?;
+    if queue.is_empty() {
+        return Err("Nothing to play".into());
+    }
+    let mut start = start.unwrap_or(0).min(queue.len() - 1);
+    if shuffle.unwrap_or(false) {
+        let mut x = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1) | 1;
+        for i in (1..queue.len()).rev() {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            queue.swap(i, (x % (i as u64 + 1)) as usize);
+        }
+        start = 0;
+    }
+    state.player.send(Command::Load { queue, start });
+    Ok(())
+}
+
+/// Keeps only the songs at `positions` (the UI sends what's left after a removal).
+#[tauri::command]
+fn ai_playlist_set(app: AppHandle, state: State<AppState>, id: i64, positions: Vec<usize>) -> Res<()> {
+    let lib = state.library.lock();
+    let items = lib.ai_playlist_items(id).map_err(err)?;
+    let keep: Vec<_> = positions.iter().filter_map(|&i| items.get(i).cloned()).collect();
+    lib.set_ai_playlist_items(id, &keep).map_err(err)?;
+    let _ = app.emit("library-changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn ai_playlist_rename(state: State<AppState>, id: i64, name: String) -> Res<()> {
+    state.library.lock().rename_ai_playlist(id, name.trim()).map_err(err)
+}
+
+#[tauri::command]
+fn ai_playlist_delete(app: AppHandle, state: State<AppState>, id: i64) -> Res<()> {
+    state.library.lock().delete_ai_playlist(id).map_err(err)?;
+    let _ = app.emit("library-changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn ai_playlist_keep(app: AppHandle, id: i64) -> Res<i64> {
+    mcp::keep_ai_playlist(&app, id)
+}
+
+#[tauri::command]
+async fn delete_tracks(app: AppHandle, ids: Vec<i64>) -> Res<cleanup::RemoveReport> {
+    let ids: Vec<i64> = ids.into_iter().filter(|i| *i > 0).collect();
+    tauri::async_runtime::spawn_blocking(move || cleanup::remove_tracks(&app, &ids)).await.map_err(err)
+}
+
+#[tauri::command]
+async fn delete_album(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<cleanup::RemoveReport> {
+    let ids: Vec<i64> = state.library.lock().album_tracks(&id).map_err(err)?.iter().map(|t| t.id).collect();
+    tauri::async_runtime::spawn_blocking(move || cleanup::remove_tracks(&app, &ids)).await.map_err(err)
+}
+
+#[tauri::command]
+fn cleanup_proposals(state: State<AppState>) -> Res<Vec<library::StoredProposal>> {
+    state.library.lock().proposals(false).map_err(err)
+}
+
+#[tauri::command]
+async fn cleanup_apply(app: AppHandle, id: i64, accepted: Vec<usize>) -> Res<cleanup::ApplyReport> {
+    tauri::async_runtime::spawn_blocking(move || cleanup::apply(&app, id, &accepted)).await.map_err(err)?
+}
+
+#[tauri::command]
+fn cleanup_dismiss(app: AppHandle, state: State<AppState>, id: i64) -> Res<()> {
+    state.library.lock().set_proposal_status(id, "dismissed").map_err(err)?;
+    let _ = app.emit("cleanup-proposals", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn album_art_undo(app: AppHandle, album_id: String) -> Res<()> {
+    cleanup::undo_art(&app, &album_id)
+}
+
 #[tauri::command]
 async fn yt_play(state: State<'_, AppState>, tracks: Vec<YtTrack>, start: usize, album_artist: String) -> Res<()> {
     if tracks.is_empty() {
@@ -1583,7 +1680,7 @@ fn cover_response(app: &AppHandle, uri_path: &str) -> Response<Vec<u8>> {
         Some(b) => Response::builder()
             .status(StatusCode::OK)
             .header("Content-Type", "image/jpeg")
-            .header("Cache-Control", "max-age=31536000")
+            .header("Cache-Control", "max-age=600")
             .header("Access-Control-Allow-Origin", "*")
             .body(b)
             .unwrap(),
@@ -1786,6 +1883,19 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_info,
             set_library_folder,
+            ai_playlists,
+            ai_playlist_tracks,
+            ai_playlist_play,
+            ai_playlist_set,
+            ai_playlist_rename,
+            ai_playlist_delete,
+            ai_playlist_keep,
+            delete_tracks,
+            delete_album,
+            cleanup_proposals,
+            cleanup_apply,
+            cleanup_dismiss,
+            album_art_undo,
             rescan,
             albums,
             album,
