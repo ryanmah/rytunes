@@ -93,7 +93,9 @@
     {/if}
   </div>
   <div class="spacer"></div>
-  {#if app.scan}
+  {#if app.importing}
+    <div class="scan" title={app.importing.current ?? ''}>Importing {app.importing.done} / {app.importing.total}</div>
+  {:else if app.scan}
     <div class="scan">Scanning {app.scan.done} / {app.scan.total}</div>
   {/if}
   <DownloadsButton />

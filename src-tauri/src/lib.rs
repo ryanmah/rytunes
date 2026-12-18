@@ -4,6 +4,7 @@
 
 mod addons;
 mod covers;
+mod import;
 mod library;
 mod nts;
 mod player;
@@ -695,9 +696,51 @@ fn yt_downloads(state: State<AppState>) -> Vec<DlItem> {
     state.downloader.items()
 }
 
+/// Copies dropped files and folders into the music folder and adds them,
+/// reporting progress with "import-progress" and the result with "import-done".
+#[tauri::command]
+async fn import_paths(app: AppHandle, state: State<'_, AppState>, paths: Vec<String>) -> Res<usize> {
+    let root = state.library.lock().setting(FOLDER_KEY).ok_or("Choose a music folder in Settings first.")?;
+    let root = PathBuf::from(root);
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    let files = tauri::async_runtime::spawn_blocking(move || import::collect(&paths)).await.map_err(err)?;
+    if files.is_empty() {
+        return Err("No music files there (ryTunes imports MP3, FLAC, M4A, Ogg, Opus, WAV, AIFF and similar).".into());
+    }
+    let total = files.len();
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let state = handle.state::<AppState>();
+        let mut report = import::ImportReport::default();
+        for (i, f) in files.iter().enumerate() {
+            let _ = handle.emit("import-progress", serde_json::json!({ "done": i, "total": total, "current": f.file_name().map(|n| n.to_string_lossy().to_string()) }));
+            match import::place(f, &root) {
+                Ok(import::Placed::Add(p)) => match state.library.lock().import_file(&p) {
+                    Ok(_) => report.added += 1,
+                    Err(e) => report.failed.push(format!("{}: {e}", f.display())),
+                },
+                Ok(import::Placed::Skip(p)) => {
+                    // Make sure it's in the library even if the copy was made before.
+                    let _ = state.library.lock().import_file(&p);
+                    report.skipped += 1;
+                }
+                Err(e) => report.failed.push(format!("{}: {e}", f.display())),
+            }
+        }
+        let _ = handle.emit("library-changed", ());
+        let _ = handle.emit("import-done", &report);
+    });
+    Ok(total)
+}
+
+#[tauri::command]
+async fn yt_retry(state: State<'_, AppState>, video_ids: Vec<String>) -> Res<usize> {
+    state.downloader.retry(Some(&video_ids)).map_err(|e| format!("{e:#}"))
+}
+
 #[tauri::command]
 async fn yt_retry_failed(state: State<'_, AppState>) -> Res<usize> {
-    state.downloader.retry_failed().map_err(|e| format!("{e:#}"))
+    state.downloader.retry(None).map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
@@ -1670,6 +1713,8 @@ pub fn run() {
             nts_shows,
             nts_show,
             nts_episodes,
+            import_paths,
+            yt_retry,
             yt_account,
             yt_sign_in_browser,
             yt_sign_in_file,

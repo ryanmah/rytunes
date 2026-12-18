@@ -41,6 +41,14 @@ const WARM = { primary: '#c25a1e', secondary: '#7a1e3a' };
 class AppStore {
   route = $state<Route>({ page: 'home' });
   addons = $state<AddonInfo[]>([]);
+  /** Files being copied in after a drop. */
+  importing = $state<{ done: number; total: number; current: string | null } | null>(null);
+  async importPaths(paths: string[]) {
+    try {
+      const n = await api.importPaths(paths);
+      this.importing = { done: 0, total: n, current: null };
+    } catch (e) { this.notify(String(e)); }
+  }
   /** The signed-in YouTube Music account; undefined until checked. */
   ytAccount = $state<YtAccount | null | undefined>(undefined);
   ytAccountError = $state<string | null>(null);
@@ -217,6 +225,15 @@ class AppStore {
       else if (d.report) this.notify(d.report.cancelled ? 'Sync stopped' : `Synced: ${d.report.copied} copied, ${d.report.removed} removed`);
     });
     this.loadAddons();
+    await events.importProgress((p) => (this.importing = p));
+    await events.importDone((r) => {
+      this.importing = null;
+      const parts = [`Added ${r.added} ${r.added === 1 ? 'song' : 'songs'}`];
+      if (r.skipped) parts.push(`${r.skipped} already in your library`);
+      if (r.failed.length) { parts.push(`${r.failed.length} couldn't be read`); console.warn(r.failed); }
+      this.notify(parts.join(', '));
+      this.refreshSoon();
+    });
     this.checkYtAccount();
     await events.trackPlayed(() => this.version++);
     await events.ytDownloads((items) => (this.downloads = items));

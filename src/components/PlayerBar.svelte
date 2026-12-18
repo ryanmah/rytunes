@@ -78,8 +78,8 @@
 
 <style>
   footer {
-    height: 88px; background: var(--bg-panel); border-top: 1px solid var(--border-subtle); flex-shrink: 0;
-    display: grid; grid-template-columns: 1fr 1.4fr 1fr; align-items: center; padding: 0 20px; gap: 20px;
+    height: 108px; background: var(--bg-panel); border-top: 1px solid var(--border-subtle); flex-shrink: 0;
+    display: grid; grid-template-columns: 1fr 1.4fr 1fr; align-items: center; padding: 0 20px 20px; gap: 20px;
   }
   .left { display: flex; align-items: center; gap: 14px; min-width: 0; }
   .thumb { width: 56px; flex-shrink: 0; }

@@ -19,7 +19,7 @@
         "minHeight": 680,
         "resizable": true,
         "backgroundColor": "#000000",
-        "dragDropEnabled": false,
+        "dragDropEnabled": true,
         "theme": "Dark"
       }
     ],

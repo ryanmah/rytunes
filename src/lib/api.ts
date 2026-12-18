@@ -121,6 +121,8 @@ export const api = {
   ntsShows: (refresh = false) => invoke<NtsShow[]>('nts_shows', { refresh }),
   ntsShow: (alias: string) => invoke<NtsShow>('nts_show', { alias }),
   ntsEpisodes: (alias: string, offset = 0) => invoke<NtsEpisodePage>('nts_episodes', { alias, offset }),
+  importPaths: (paths: string[]) => invoke<number>('import_paths', { paths }),
+  ytRetry: (videoIds: string[]) => invoke<number>('yt_retry', { videoIds }),
   ytAccount: () => invoke<YtAccount | null>('yt_account'),
   ytSignInBrowser: (browser: string) => invoke<YtAccount>('yt_sign_in_browser', { browser }),
   ytSignInFile: (path: string) => invoke<YtAccount>('yt_sign_in_file', { path }),
@@ -205,7 +207,10 @@ export const api = {
 export interface UpdateRelease { build: number; tag: string; name: string; notes: string; published: string; page: string; asset: { name: string; size: number } | null }
 export interface UpdateCheck { current: number | null; latest: UpdateRelease | null; available: boolean; error: string | null; method: 'installer' | 'appimage' | 'deb' | 'dmg' }
 
+export interface ImportReport { added: number; skipped: number; failed: string[] }
 export const events = {
+  importProgress: (f: (p: { done: number; total: number; current: string | null }) => void) => listen<{ done: number; total: number; current: string | null }>('import-progress', (e) => f(e.payload)),
+  importDone: (f: (r: ImportReport) => void) => listen<ImportReport>('import-done', (e) => f(e.payload)),
   updateProgress: (f: (p: { done: number; total: number }) => void) => listen<{ done: number; total: number }>('update-progress', (e) => f(e.payload)),
   playerState: (f: (s: PlayerState) => void): Promise<UnlistenFn> => listen<PlayerState>('player-state', (e) => f(e.payload)),
   scanProgress: (f: (p: { done: number; total: number }) => void) => listen<{ done: number; total: number }>('scan-progress', (e) => f(e.payload)),

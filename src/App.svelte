@@ -30,7 +30,24 @@
   import DevicesPage from './components/DevicesPage.svelte';
 
   let content = $state<HTMLElement>();
-  onMount(() => { app.init(); });
+  import { getCurrentWebview } from '@tauri-apps/api/webview';
+  import { Import } from 'lucide-svelte';
+
+  // Files and folders dropped on the window are imported into the library.
+  let dropping = $state(false);
+  onMount(() => {
+    app.init();
+    const un = getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === 'enter' || p.type === 'over') dropping = true;
+      else if (p.type === 'leave') dropping = false;
+      else if (p.type === 'drop') {
+        dropping = false;
+        if (p.paths.length) app.importPaths(p.paths);
+      }
+    });
+    return () => { un.then((f) => f()); };
+  });
   $effect(() => { app.scroller = content ?? null; });
 
   // Scroll back to the top when the page changes (not when the artist split view swaps artists).
@@ -112,11 +129,20 @@
     {#if app.queueOpen}<QueuePanel />{/if}
   </div>
   <PlayerBar />
+  {#if dropping}
+    <div class="dropzone">
+      <div class="dropcard"><Import size={40} strokeWidth={1.5} /><b>Drop to add to your library</b><span>Songs and folders are copied into your music folder as Artist / Album.</span></div>
+    </div>
+  {/if}
 </div>
 <ContextMenu />
 <Overlays />
 
 <style>
+  .dropzone { position: fixed; inset: 0; z-index: 900; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .dropcard { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 56px; border-radius: 20px; border: 2px dashed rgba(255, 255, 255, 0.5); background: var(--bg-popover); text-align: center; max-width: 440px; }
+  .dropcard b { font-size: 20px; }
+  .dropcard span { color: var(--text-secondary); font-size: 13px; }
   .shell { height: 100vh; display: flex; flex-direction: column; transition: --bd1 0.8s ease, --bd2 0.8s ease; position: relative; isolation: isolate; }
   .main { flex: 1; display: flex; min-height: 0; }
   .content-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }

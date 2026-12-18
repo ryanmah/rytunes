@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { Download, ChevronRight, RotateCcw, Eraser, FolderOpen, Check, AlertCircle, HardDriveDownload } from 'lucide-svelte';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { api, fmtBytes, type DlItem } from '../lib/api';
@@ -38,6 +39,18 @@
   const R = 15, C = 2 * Math.PI * R;
   const ring = $derived(sync && !active.length ? (sync.progress ? sync.progress.bytesDone / Math.max(1, sync.progress.bytesTotal) * 100 : 0) : overall);
 
+  // Failures not yet looked at turn the button red until it's opened.
+  let seen = $state<Set<string>>(new Set());
+  const failedIds = $derived(app.downloads.filter((d) => d.status === 'failed').map((d) => d.videoId));
+  const unseen = $derived(failedIds.some((id) => !seen.has(id)));
+  $effect(() => { const ids = failedIds; if (open) untrack(() => (seen = new Set([...seen, ...ids]))); });
+  // Only there while something is downloading or syncing, or a failure is waiting.
+  const visible = $derived(busy || unseen || open);
+  async function retryIds(ids: string[]) {
+    try { const n = await api.ytRetry(ids); app.notify(`Retrying ${n} ${n === 1 ? 'song' : 'songs'}`); }
+    catch (e) { app.notify(String(e).split('\n')[0]); }
+  }
+
   function toggle(key: string) {
     const s = new Set(expanded);
     if (s.has(key)) s.delete(key); else s.add(key);
@@ -57,13 +70,15 @@
   });
 </script>
 
+{#if visible}
 <div class="wrap" bind:this={root}>
-  <button class="btn" class:busy class:on={open} title={busy ? `Downloading ${active.length} ${active.length === 1 ? 'song' : 'songs'}` : 'Downloads'} onclick={() => (open = !open)}>
+  <button class="btn" class:busy class:on={open} class:error={unseen} title={unseen ? 'Some downloads failed' : busy ? `Downloading ${active.length} ${active.length === 1 ? 'song' : 'songs'}` : 'Downloads'} onclick={() => (open = !open)}>
     {#if busy}
       <svg viewBox="0 0 36 36" class="ring"><circle cx="18" cy="18" r={R} class="track" /><circle cx="18" cy="18" r={R} class="fill" stroke-dasharray={C} stroke-dashoffset={C * (1 - ring / 100)} /></svg>
     {/if}
     <Download size={17} />
-    {#if active.length}<span class="badge">{active.length > 99 ? '99+' : active.length}</span>{/if}
+    {#if unseen}<span class="badge err">!</span>
+    {:else if active.length}<span class="badge">{active.length > 99 ? '99+' : active.length}</span>{/if}
   </button>
 
   {#if open}
@@ -106,7 +121,13 @@
                   {#if c.busy}<span class="bar"><span style:width="{p}%"></span></span>{/if}
                 </span>
                 <span class="gst">
-                  {#if c.busy}{p}%{:else if c.failed}<AlertCircle size={15} color="var(--accent-badge-text)" />{:else}<Check size={15} />{/if}
+                  {#if c.failed && !c.busy}
+                    <span role="button" tabindex="0" class="gretry" title="Retry the failed songs"
+                          onclick={(e) => { e.stopPropagation(); retryIds(g.items.filter((d) => d.status === 'failed').map((d) => d.videoId)); }}
+                          onkeydown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); retryIds(g.items.filter((d) => d.status === 'failed').map((d) => d.videoId)); } }}>
+                      <RotateCcw size={12} /> Retry
+                    </span>
+                  {:else if c.busy}{p}%{:else if c.failed}<AlertCircle size={15} color="var(--accent-badge-text)" />{:else}<Check size={15} />{/if}
                 </span>
                 <span class="chev" class:rot={isOpen}><ChevronRight size={15} /></span>
               </button>
@@ -118,7 +139,8 @@
                       {#if d.status === 'downloading'}
                         <span class="mini"><span style:width="{d.progress}%"></span></span><span class="ist">{d.progress}%</span>
                       {:else if d.status === 'queued'}<span class="ist">Queued</span>
-                      {:else if d.status === 'failed'}<span class="ist fail">{d.error?.split('\n')[0] ?? 'Failed'}</span>
+                      {:else if d.status === 'failed'}<span class="ist fail" title={d.error ?? ''}>{d.error?.split('\n')[0] ?? 'Failed'}</span>
+                        <button class="iretry" title="Retry" onclick={() => retryIds([d.videoId])}><RotateCcw size={12} /> Retry</button>
                       {:else if d.status === 'skipped'}<span class="ist">Had it</span>
                       {:else}
                         {#if d.path}<button class="icon" title="Show in folder" onclick={() => revealItemInDir(d.path!)}><FolderOpen size={13} /></button>{/if}
@@ -142,12 +164,18 @@
     </div>
   {/if}
 </div>
+{/if}
 
 <style>
   .wrap { position: relative; }
   .btn { width: 38px; height: 38px; border-radius: 50%; background: var(--bg-input); display: inline-flex; align-items: center; justify-content: center; color: var(--text-secondary); position: relative; }
   .btn:hover, .btn.on { color: #fff; background: var(--bg-control-active); }
   .btn.busy { color: #fff; }
+  .btn.error { color: #fff; background: #d92d3f; }
+  .btn.error:hover { background: #ee3e51; }
+  .badge.err { background: #fff; color: #d92d3f; }
+  .gretry, .iretry { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--bg-control-active); color: #fff; cursor: pointer; flex-shrink: 0; }
+  .gretry:hover, .iretry:hover { background: var(--accent); }
   .ring { position: absolute; inset: 0; width: 38px; height: 38px; transform: rotate(-90deg); }
   .ring circle { fill: none; stroke-width: 2.5; }
   .ring .track { stroke: rgba(255, 255, 255, 0.12); }

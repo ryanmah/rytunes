@@ -161,12 +161,14 @@ impl Downloader {
         Ok(added)
     }
 
-    pub fn retry_failed(&self) -> Result<usize> {
+    /// Retries failed downloads: all of them, or only `only` (video ids).
+    pub fn retry(&self, only: Option<&[String]>) -> Result<usize> {
         let failed: Vec<(YtTrack, String)> = {
             let st = self.state.lock();
             st.items
                 .iter()
                 .filter(|i| i.status == DlStatus::Failed)
+                .filter(|i| only.map_or(true, |ids| ids.contains(&i.video_id)))
                 .filter_map(|i| st.jobs.iter().find(|j| j.track.video_id == i.video_id))
                 .map(|j| (j.track.clone(), j.album_artist.clone()))
                 .collect()
