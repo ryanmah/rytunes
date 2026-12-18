@@ -35,7 +35,10 @@ futures = "0.3"
 tokio = { version = "1", features = ["macros", "rt"] }
 crossbeam-channel = "0.5"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+roxmltree = "0.20"
+urlencoding = "2"
+sysinfo = { version = "0.33", default-features = false, features = ["disk"] }
 
 [dev-dependencies]
 tempfile = "3"

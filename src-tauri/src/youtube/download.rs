@@ -326,6 +326,39 @@ pub fn url_args(cookies: &str, base: &Path, url: &str) -> Vec<String> {
     a
 }
 
+/// Asks yt-dlp only for the audio stream's address and the headers to send
+/// with it (no download): about a second, versus the whole file. Prefers AAC
+/// in M4A, which the player decodes; tries the fallback clients on refusal.
+pub fn stream_url(exe: &Path, cookies: &str, video_id: &str) -> std::result::Result<(String, std::collections::HashMap<String, String>), String> {
+    let mut last = String::new();
+    for attempt in 0..ytdlp::FALLBACK_CLIENTS.len() {
+        let mut a = ytdlp::common_args(cookies);
+        a.extend(["-f", "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]"].map(String::from));
+        a.extend(ytdlp::client_args(attempt));
+        a.extend(["-O", "%(url)s", "-O", "%(http_headers)j"].map(String::from));
+        a.push(ytdlp::download_url(video_id));
+        let out = ytdlp::command(exe).args(&a).stdin(Stdio::null()).output().map_err(|e| format!("Couldn't start yt-dlp: {e}"))?;
+        if out.status.success() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+            if let Some(url) = lines.next().filter(|u| u.starts_with("http")) {
+                let headers = lines.next().and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
+                return Ok((url.to_string(), headers));
+            }
+            last = "yt-dlp didn't return a stream address.".into();
+        } else {
+            last = String::from_utf8_lossy(&out.stderr).lines().filter(|l| l.contains("ERROR")).collect::<Vec<_>>().join("\n");
+            if last.is_empty() {
+                last = format!("yt-dlp exited with {}", out.status);
+            }
+        }
+        if !ytdlp::is_refused(&last) {
+            break;
+        }
+    }
+    Err(last)
+}
+
 /// Runs yt-dlp, reporting progress; Ok(final path if printed) or Err(error lines).
 pub fn run_ytdlp(exe: &Path, args: &[String], mut progress: impl FnMut(u8)) -> std::result::Result<Option<PathBuf>, String> {
     let mut child = ytdlp::command(exe)

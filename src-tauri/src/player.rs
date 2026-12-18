@@ -84,8 +84,16 @@ pub enum Command {
 pub type Listener = Box<dyn Fn(&PlayerState) + Send + 'static>;
 /// Called once per play, when a track passes half its length (or 4 minutes).
 pub type PlayedListener = Box<dyn Fn(&Track) + Send + 'static>;
-/// Turns a track whose path isn't a local file (`ytmusic:<id>`) into one.
-pub type Resolver = Box<dyn Fn(&Track) -> Result<String, String> + Send + 'static>;
+/// What a non-local track (`ytmusic:`, `ytdl:`, `podcast:`) resolves to.
+pub enum Resolved {
+    /// A local (cached) file.
+    File(String),
+    /// A remote file streaming into the cache as it plays.
+    Stream(crate::stream::Opened),
+}
+
+/// Turns a track whose path isn't a local file into something playable.
+pub type Resolver = Box<dyn Fn(&Track) -> Result<Resolved, String> + Send + 'static>;
 
 #[derive(Clone)]
 pub struct Player {
@@ -408,6 +416,34 @@ impl Engine {
         }
     }
 
+    /// Starts a decoded source as queue entry `i`, resuming where the track
+    /// asks to (podcasts).
+    fn start<S>(&mut self, source: S, i: usize, track: &Track)
+    where
+        S: rodio::Source + Send + 'static,
+    {
+        // Radio episodes and streams may arrive without a known length.
+        if self.state.duration_ms == 0 {
+            if let Some(d) = source.total_duration() {
+                self.state.duration_ms = d.as_millis() as u64;
+                if let Some(t) = self.state.queue.get_mut(i) {
+                    t.duration_ms = self.state.duration_ms;
+                }
+            }
+        }
+        let sink = rodio::Sink::connect_new(self.stream.as_ref().unwrap().mixer());
+        sink.set_volume(self.state.volume * self.state.volume);
+        sink.append(source);
+        if let Some(ms) = track.resume_ms.filter(|m| *m > 5000) {
+            if let Err(e) = sink.try_seek(Duration::from_millis(ms)) {
+                log::warn!("resume seek: {e}");
+            }
+        }
+        sink.play();
+        self.sink = Some(sink);
+        self.state.playing = true;
+    }
+
     fn play_at(&mut self, i: usize) {
         let Some(track) = self.state.queue.get(i).cloned() else { return };
         self.stop();
@@ -446,13 +482,30 @@ impl Engine {
             return;
         }
         let mut path = track.path.clone();
-        if path.starts_with("ytmusic:") || path.starts_with("ytdl:") {
+        if ["ytmusic:", "ytdl:", "podcast:"].iter().any(|p| path.starts_with(p)) {
             self.state.loading = true;
             self.publish();
             let r = (self.resolver)(&track);
             self.state.loading = false;
             match r {
-                Ok(p) => path = p,
+                Ok(Resolved::File(p)) => path = p,
+                Ok(Resolved::Stream(o)) => {
+                    let mut b = rodio::Decoder::builder()
+                        .with_data(o.reader)
+                        .with_byte_len(o.len)
+                        .with_seekable(true)
+                        // Jump by byte estimate instead of decoding up to the target,
+                        // so a seek only downloads what's needed.
+                        .with_coarse_seek(true);
+                    if let Some(h) = o.hint {
+                        b = b.with_hint(h);
+                    }
+                    match b.build() {
+                        Ok(source) => self.start(source, i, &track),
+                        Err(e) => self.state.error = Some(format!("Can't play {}: {e}", track.title)),
+                    }
+                    return;
+                }
                 Err(e) => {
                     self.state.error = Some(e);
                     return;
@@ -460,26 +513,10 @@ impl Engine {
             }
         }
         let result = File::open(&path)
-            .map_err(|e| format!("Can't open {}: {e}", track.path))
+            .map_err(|e| format!("Can't open {path}: {e}"))
             .and_then(|f| rodio::Decoder::try_from(f).map_err(|e| format!("Can't decode {}: {e}", track.title)));
         match result {
-            Ok(source) => {
-                // Radio episodes arrive without a known length: take it from the file.
-                if self.state.duration_ms == 0 {
-                    if let Some(d) = rodio::Source::total_duration(&source) {
-                        self.state.duration_ms = d.as_millis() as u64;
-                        if let Some(t) = self.state.queue.get_mut(i) {
-                            t.duration_ms = self.state.duration_ms;
-                        }
-                    }
-                }
-                let sink = rodio::Sink::connect_new(self.stream.as_ref().unwrap().mixer());
-                sink.set_volume(self.state.volume * self.state.volume);
-                sink.append(source);
-                sink.play();
-                self.sink = Some(sink);
-                self.state.playing = true;
-            }
+            Ok(source) => self.start(source, i, &track),
             Err(e) => {
                 log::warn!("{e}");
                 self.state.error = Some(e);

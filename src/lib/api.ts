@@ -60,6 +60,24 @@ export interface NtsMixtape { alias: string; title: string; subtitle: string; de
 export interface NtsShow { alias: string; name: string; description: string; image: string; genres: string[]; location: string; frequency: string }
 export interface NtsEpisode { alias: string; showAlias: string; name: string; broadcast: string; image: string; genres: string[]; description: string; audioUrl: string | null; source: string }
 export interface NtsEpisodePage { episodes: NtsEpisode[]; total: number; offset: number }
+// ---- Podcasts -------------------------------------------------------------------
+export interface Podcast { id: number; feedUrl: string; title: string; author: string; image: string; description: string; episodeCount: number; unplayed: number; latest: number }
+export interface PodcastEpisode {
+  id: number; podcastId: number; podcastTitle: string; title: string; published: number; durationSec: number;
+  audioUrl: string; image: string; description: string; positionMs: number; played: boolean;
+}
+export interface PodcastResult { title: string; author: string; image: string; feedUrl: string; genre: string }
+
+// ---- Devices ------------------------------------------------------------------------
+export interface Drive { name: string; mount: string; total: number; available: number; removable: boolean }
+export interface DeviceConfig {
+  root: string; name: string; musicDir: string; mode: 'all' | 'playlists'; playlists: number[];
+  deleteRemoved: boolean; writePlaylists: boolean; lastSync: number;
+}
+export interface SyncPlan { tracks: number; bytesTotal: number; toCopy: number; bytesToCopy: number; toRemove: number; bytesToRemove: number; free: number | null; playlists: number }
+export interface SyncProgress { done: number; total: number; bytesDone: number; bytesTotal: number; current: string }
+export interface SyncReport { copied: number; skipped: number; removed: number; playlists: number; failed: string[]; cancelled: boolean }
+
 export interface HomeData { recentlyAdded: Album[]; recentlyPlayed: Album[]; recentTracks: Track[] }
 export interface Suggestion { kind: 'artist' | 'album' | 'track'; text: string; detail: string; id: string }
 export interface LibrarySearch { albums: Album[]; artists: ArtistSummary[]; tracks: Track[] }
@@ -121,6 +139,24 @@ export const api = {
   ytPlay: (tracks: YtTrack[], start: number, albumArtist = '') => invoke<void>('yt_play', { tracks, start, albumArtist }),
   ytEnqueue: (tracks: YtTrack[], next: boolean, albumArtist = '') => invoke<void>('yt_enqueue', { tracks, albumArtist, next }),
   libraryYoutubeIds: () => invoke<string[]>('library_youtube_ids'),
+  podcastSearch: (term: string) => invoke<PodcastResult[]>('podcast_search', { term }),
+  podcastSubscribe: (feedUrl: string) => invoke<number>('podcast_subscribe', { feedUrl }),
+  podcastUnsubscribe: (id: number) => invoke<void>('podcast_unsubscribe', { id }),
+  podcasts: () => invoke<Podcast[]>('podcast_list'),
+  podcastEpisodes: (id: number, offset = 0) => invoke<PodcastEpisode[]>('podcast_episodes', { id, offset }),
+  podcastLatest: () => invoke<PodcastEpisode[]>('podcast_latest'),
+  podcastMark: (id: number, played: boolean) => invoke<void>('podcast_mark', { id, played }),
+  podcastRefresh: (id?: number) => invoke<number>('podcast_refresh', { id: id ?? null }),
+  podcastImportOpml: (path: string) => invoke<{ added: number; failed: string[] }>('podcast_import_opml', { path }),
+  podcastExportOpml: (path: string) => invoke<number>('podcast_export_opml', { path }),
+  podcastPlay: (ids: number[], start: number) => invoke<void>('podcast_play', { ids, start }),
+  deviceDrives: () => invoke<Drive[]>('device_drives'),
+  deviceList: () => invoke<DeviceConfig[]>('device_list'),
+  deviceSave: (config: DeviceConfig) => invoke<void>('device_save', { config }),
+  deviceForget: (root: string) => invoke<void>('device_forget', { root }),
+  devicePlan: (config: DeviceConfig) => invoke<SyncPlan>('device_plan', { config }),
+  deviceSync: (config: DeviceConfig) => invoke<void>('device_sync', { config }),
+  deviceCancel: () => invoke<void>('device_cancel'),
   playerState: () => invoke<PlayerState>('player_state'),
   togglePause: () => invoke<void>('toggle_pause'),
   next: () => invoke<void>('next_track'),
@@ -138,6 +174,8 @@ export const events = {
   trackPlayed: (f: (id: number) => void) => listen<number>('track-played', (e) => f(e.payload)),
   ytDownloads: (f: (items: DlItem[]) => void) => listen<DlItem[]>('yt-downloads', (e) => f(e.payload)),
   playerLoading: (f: (percent: number) => void) => listen<number>('player-loading', (e) => f(e.payload)),
+  syncProgress: (f: (p: SyncProgress) => void) => listen<SyncProgress>('sync-progress', (e) => f(e.payload)),
+  syncDone: (f: (d: { root: string; report: SyncReport | null; error: string | null }) => void) => listen<{ root: string; report: SyncReport | null; error: string | null }>('sync-done', (e) => f(e.payload)),
   libraryChanged: (f: () => void) => listen('library-changed', () => f()),
   scanDone: (f: (p: { report: ScanReport | null; error: string | null }) => void) => listen<{ report: ScanReport | null; error: string | null }>('scan-done', (e) => f(e.payload)),
 };
@@ -161,6 +199,7 @@ export function fmtLong(ms: number): string {
 export function quality(t: Pick<Track, 'format' | 'sampleRate'>): string {
   if (t.format === 'YouTube') return 'YouTube Music';
   if (t.format === 'Radio') return 'NTS Radio';
+  if (t.format === 'Podcast') return 'Podcast';
   const sr = t.sampleRate ? ` · ${(t.sampleRate / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} kHz` : '';
   return `${t.format}${sr}`;
 }

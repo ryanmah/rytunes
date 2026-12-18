@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    House, Compass, Radio, ListMusic, Disc3, Music, User, MonitorSmartphone,
+    House, Compass, Radio, Podcast, ListMusic, Disc3, Music, User, MonitorSmartphone,
     Clock, ChartNoAxesColumn, CircleSlash, Heart, SlidersHorizontal, ChevronsLeft, ChevronDown,
   } from 'lucide-svelte';
   import { app, type Route } from '../lib/app.svelte';
@@ -15,13 +15,14 @@
       { name: 'Home', icon: House, route: { page: 'home' } },
       { name: 'YouTube Music', icon: Compass, route: { page: 'yt' } },
       { name: 'Radio', icon: Radio, route: { page: 'radio' } },
+      { name: 'Podcasts', icon: Podcast, route: { page: 'podcasts' } },
     ] },
     { key: 'collection', title: 'My collection', items: [
       { name: 'Playlists', icon: ListMusic, route: { page: 'playlists' } },
       { name: 'Albums', icon: Disc3, route: { page: 'albums' } },
       { name: 'Tracks', icon: Music, route: { page: 'tracks' } },
       { name: 'Artists', icon: User, route: { page: 'artists' } },
-      { name: 'Devices', icon: MonitorSmartphone, route: { page: 'placeholder', name: 'Devices' } },
+      { name: 'Devices', icon: MonitorSmartphone, route: { page: 'devices' } },
     ] },
     { key: 'smart', title: 'Smart playlists', items: [
       { name: 'Newest tracks', icon: Clock, route: { page: 'smart', kind: 'newest' } },
@@ -69,6 +70,7 @@
     if (r.page === 'smart') return cur.page === 'smart' && cur.kind === r.kind;
     if (r.page === 'yt') return cur.page === 'yt' || cur.page === 'ytAlbum' || cur.page === 'ytArtist';
     if (r.page === 'radio') return cur.page === 'radio' || cur.page === 'ntsShow';
+    if (r.page === 'podcasts') return cur.page === 'podcasts' || cur.page === 'podcast';
     return cur.page === r.page;
   }
 </script>
@@ -83,6 +85,7 @@
     <it.icon size={20} strokeWidth={1.75} />
     <span class="label">{it.name}</span>
     {#if it.route.page === 'yt' && app.activeDownloads}<span class="count" title="Downloading">{app.activeDownloads}</span>{/if}
+    {#if it.route.page === 'devices' && app.syncing}<span class="count" title="Syncing">↻</span>{/if}
   </button>
 {/snippet}
 

@@ -25,6 +25,9 @@
   import SearchPage from './components/SearchPage.svelte';
   import RadioPage from './components/RadioPage.svelte';
   import NtsShowPage from './components/NtsShowPage.svelte';
+  import PodcastsPage from './components/PodcastsPage.svelte';
+  import PodcastPage from './components/PodcastPage.svelte';
+  import DevicesPage from './components/DevicesPage.svelte';
 
   let content = $state<HTMLElement>();
   onMount(() => { app.init(); });
@@ -69,6 +72,12 @@
           <RadioPage />
         {:else if app.route.page === 'ntsShow'}
           {#key app.route.alias}<NtsShowPage alias={app.route.alias} />{/key}
+        {:else if app.route.page === 'podcasts'}
+          <PodcastsPage />
+        {:else if app.route.page === 'podcast'}
+          {#key app.route.id}<PodcastPage id={app.route.id} />{/key}
+        {:else if app.route.page === 'devices'}
+          <DevicesPage />
         {:else if app.route.page === 'albums'}
           <AlbumsPage />
         {:else if app.route.page === 'album'}

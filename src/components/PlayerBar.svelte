@@ -25,7 +25,7 @@
       </button>
       <div class="text">
         <button class="title" onclick={() => app.navigate({ page: 'nowPlaying' })} title="Now playing">{t.title}</button>
-        <button class="artist" onclick={() => t.format === 'Radio' ? app.navigate({ page: 'radio' }) : t.id < 0 ? app.navigate({ page: 'yt', q: t.artist, tab: 'artists' }) : app.navigate({ page: 'artist', name: t.albumArtist })}>{t.artist}</button>
+        <button class="artist" onclick={() => t.format === 'Podcast' ? app.navigate({ page: 'podcast', id: Number(t.albumId.slice(4)) }) : t.format === 'Radio' ? app.navigate({ page: 'radio' }) : t.id < 0 ? app.navigate({ page: 'yt', q: t.artist, tab: 'artists' }) : app.navigate({ page: 'artist', name: t.albumArtist })}>{t.artist}</button>
         <span class="badge">{quality(t)}</span>
       </div>
       {@const fav = app.isFav(t)}
@@ -58,6 +58,7 @@
     </div>
     {#if p.loading}<div class="status">
       {#if t?.path.startsWith('stream:')}Tuning in to {t.artist}…
+      {:else if t?.path.startsWith('podcast:')}Loading the episode…
       {:else if t?.path.startsWith('ytdl:')}Getting the episode from NTS's archive…{app.loadingPercent != null ? ` ${app.loadingPercent}%` : ''}
       {:else}Getting “{t?.title}” from YouTube Music…{/if}
     </div>

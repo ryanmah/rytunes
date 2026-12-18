@@ -50,6 +50,9 @@ pub struct Track {
     /// Remote cover for tracks that aren't in the library (YouTube previews).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub art_url: Option<String>,
+    /// Where to start playing (podcast episodes resume).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -158,6 +161,54 @@ fn like_pattern(word: &str) -> String {
     format!("%{esc}%")
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Podcast {
+    pub id: i64,
+    pub feed_url: String,
+    pub title: String,
+    pub author: String,
+    pub image: String,
+    pub description: String,
+    pub episode_count: u32,
+    pub unplayed: u32,
+    pub latest: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PodcastEpisode {
+    pub id: i64,
+    pub podcast_id: i64,
+    pub podcast_title: String,
+    pub title: String,
+    pub published: i64,
+    pub duration_sec: u64,
+    pub audio_url: String,
+    pub image: String,
+    pub description: String,
+    pub position_ms: u64,
+    pub played: bool,
+}
+
+const EPISODE_COLUMNS: &str = "e.id, e.podcast_id, p.title, e.title, e.published, e.duration_sec, e.audio_url, e.image, e.description, e.position_ms, e.played";
+
+fn row_to_episode(r: &rusqlite::Row) -> rusqlite::Result<PodcastEpisode> {
+    Ok(PodcastEpisode {
+        id: r.get(0)?,
+        podcast_id: r.get(1)?,
+        podcast_title: r.get(2)?,
+        title: r.get(3)?,
+        published: r.get(4)?,
+        duration_sec: r.get::<_, i64>(5)? as u64,
+        audio_url: r.get(6)?,
+        image: r.get(7)?,
+        description: r.get(8)?,
+        position_ms: r.get::<_, i64>(9)? as u64,
+        played: r.get::<_, i64>(10)? != 0,
+    })
+}
+
 /// Whether an artist credit ("A feat. B", "A, B & C") includes `name`
 /// (case-insensitive). The whole credit always counts, so "Harbor & Ash" matches itself.
 pub fn credits(credit: &str, name: &str) -> bool {
@@ -249,6 +300,7 @@ pub fn read_track(path: &Path) -> Result<Track> {
         favourite: false,
         youtube_id: tag.and_then(|t| t.comment()).and_then(|c| youtube_id_from(&c)),
         art_url: None,
+        resume_ms: None,
     })
 }
 
@@ -274,6 +326,35 @@ fn migrate(conn: &Connection) -> Result<()> {
              PRAGMA user_version = 1;",
         )?;
     }
+    if version < 3 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS podcasts (
+                 id INTEGER PRIMARY KEY,
+                 feed_url TEXT NOT NULL UNIQUE,
+                 title TEXT NOT NULL,
+                 author TEXT NOT NULL DEFAULT '',
+                 image TEXT NOT NULL DEFAULT '',
+                 description TEXT NOT NULL DEFAULT '',
+                 added_at INTEGER NOT NULL,
+                 refreshed_at INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS podcast_episodes (
+                 id INTEGER PRIMARY KEY,
+                 podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
+                 guid TEXT NOT NULL,
+                 title TEXT NOT NULL,
+                 published INTEGER NOT NULL DEFAULT 0,
+                 duration_sec INTEGER NOT NULL DEFAULT 0,
+                 audio_url TEXT NOT NULL,
+                 image TEXT NOT NULL DEFAULT '',
+                 description TEXT NOT NULL DEFAULT '',
+                 position_ms INTEGER NOT NULL DEFAULT 0,
+                 played INTEGER NOT NULL DEFAULT 0,
+                 UNIQUE(podcast_id, guid)
+             );
+             CREATE INDEX IF NOT EXISTS podcast_episodes_pub ON podcast_episodes(podcast_id, published DESC);",
+        )?;
+    }
     if version < 2 {
         // Re-read every file once (mtime 0) so existing YouTube downloads get their id.
         conn.execute_batch(
@@ -281,6 +362,9 @@ fn migrate(conn: &Connection) -> Result<()> {
              UPDATE tracks SET mtime = 0;
              PRAGMA user_version = 2;",
         )?;
+    }
+    if version < 3 {
+        conn.execute_batch("PRAGMA user_version = 3;")?;
     }
     Ok(())
 }
@@ -310,6 +394,7 @@ fn row_to_track(r: &rusqlite::Row) -> rusqlite::Result<Track> {
         favourite: r.get::<_, i64>(17)? != 0,
         youtube_id: r.get(18)?,
         art_url: None,
+        resume_ms: None,
     })
 }
 
@@ -888,6 +973,100 @@ impl Library {
         Ok(())
     }
 
+    // ---- Podcasts --------------------------------------------------------
+
+    /// Adds (or updates) a subscription and its episodes; returns its id.
+    pub fn save_podcast(&self, feed_url: &str, info: &crate::podcasts::FeedInfo, eps: &[crate::podcasts::FeedEpisode]) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO podcasts (feed_url, title, author, image, description, added_at, refreshed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+             ON CONFLICT(feed_url) DO UPDATE SET title = excluded.title, author = excluded.author, image = excluded.image,
+                 description = excluded.description, refreshed_at = excluded.refreshed_at",
+            params![feed_url, info.title, info.author, info.image, info.description, now_secs()],
+        )?;
+        let id: i64 = self.conn.query_row("SELECT id FROM podcasts WHERE feed_url = ?1", [feed_url], |r| r.get(0))?;
+        let mut stmt = self.conn.prepare(
+            "INSERT INTO podcast_episodes (podcast_id, guid, title, published, duration_sec, audio_url, image, description)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(podcast_id, guid) DO UPDATE SET title = excluded.title, published = excluded.published,
+                 duration_sec = excluded.duration_sec, audio_url = excluded.audio_url, image = excluded.image,
+                 description = excluded.description",
+        )?;
+        for e in eps {
+            stmt.execute(params![id, e.guid, e.title, e.published, e.duration_sec as i64, e.audio_url, e.image, e.description])?;
+        }
+        Ok(id)
+    }
+
+    pub fn podcasts(&self) -> Result<Vec<Podcast>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.feed_url, p.title, p.author, p.image, p.description,
+                    COUNT(e.id), COALESCE(SUM(CASE WHEN e.played = 0 THEN 1 ELSE 0 END), 0), COALESCE(MAX(e.published), 0)
+             FROM podcasts p LEFT JOIN podcast_episodes e ON e.podcast_id = p.id
+             GROUP BY p.id ORDER BY MAX(e.published) DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Podcast {
+                id: r.get(0)?,
+                feed_url: r.get(1)?,
+                title: r.get(2)?,
+                author: r.get(3)?,
+                image: r.get(4)?,
+                description: r.get(5)?,
+                episode_count: r.get(6)?,
+                unplayed: r.get(7)?,
+                latest: r.get(8)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn delete_podcast(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM podcast_episodes WHERE podcast_id = ?1", [id])?;
+        self.conn.execute("DELETE FROM podcasts WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn podcast_episodes(&self, podcast_id: i64, limit: usize, offset: usize) -> Result<Vec<PodcastEpisode>> {
+        let sql = format!("SELECT {EPISODE_COLUMNS} FROM podcast_episodes e JOIN podcasts p ON p.id = e.podcast_id WHERE e.podcast_id = ?1 ORDER BY e.published DESC LIMIT ?2 OFFSET ?3");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![podcast_id, limit as i64, offset as i64], row_to_episode)?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// Newest episodes across all subscriptions, and ones in progress.
+    pub fn latest_episodes(&self, limit: usize) -> Result<Vec<PodcastEpisode>> {
+        let sql = format!("SELECT {EPISODE_COLUMNS} FROM podcast_episodes e JOIN podcasts p ON p.id = e.podcast_id ORDER BY (e.position_ms > 0 AND e.played = 0) DESC, e.published DESC LIMIT ?1");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([limit as i64], row_to_episode)?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn podcast_episode(&self, id: i64) -> Result<Option<PodcastEpisode>> {
+        let sql = format!("SELECT {EPISODE_COLUMNS} FROM podcast_episodes e JOIN podcasts p ON p.id = e.podcast_id WHERE e.id = ?1");
+        Ok(self.conn.query_row(&sql, [id], row_to_episode).optional()?)
+    }
+
+    pub fn set_episode_position(&self, id: i64, position_ms: u64, played: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE podcast_episodes SET position_ms = ?2, played = MAX(played, ?3) WHERE id = ?1",
+            params![id, position_ms as i64, played as i64],
+        )?;
+        Ok(())
+    }
+
+    pub fn mark_episode(&self, id: i64, played: bool) -> Result<()> {
+        self.conn.execute("UPDATE podcast_episodes SET played = ?2, position_ms = 0 WHERE id = ?1", params![id, played as i64])?;
+        Ok(())
+    }
+
+    /// Feeds not refreshed for `older_than` seconds.
+    pub fn stale_podcasts(&self, older_than: i64) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare("SELECT feed_url FROM podcasts WHERE refreshed_at < ?1")?;
+        let rows = stmt.query_map([now_secs() - older_than], |r| r.get(0))?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
     // ---- Playlists -------------------------------------------------------
 
     pub fn playlists(&self) -> Result<Vec<Playlist>> {
@@ -1024,6 +1203,22 @@ mod tests {
         let sug = lib.suggest(&first_track.album_artist[..3], 4).unwrap();
         assert!(sug.iter().any(|s| s.kind == "artist" && s.text == first_track.album_artist));
         assert!(lib.suggest("%", 4).unwrap().is_empty(), "wildcards are literal");
+
+        // Podcasts: subscribe, positions, played, refresh keeps progress.
+        let info = crate::podcasts::FeedInfo { title: "Show".into(), ..Default::default() };
+        let ep = |g: &str, t: i64| crate::podcasts::FeedEpisode { guid: g.into(), title: g.into(), published: t, audio_url: format!("https://x/{g}.mp3"), ..Default::default() };
+        let pid = lib.save_podcast("https://x/feed", &info, &[ep("a", 1), ep("b", 2)]).unwrap();
+        let eps = lib.podcast_episodes(pid, 10, 0).unwrap();
+        assert_eq!(eps.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), vec!["b", "a"], "newest first");
+        lib.set_episode_position(eps[1].id, 90_000, false).unwrap();
+        assert_eq!(lib.latest_episodes(5).unwrap()[0].id, eps[1].id, "in-progress episodes come first");
+        lib.save_podcast("https://x/feed", &info, &[ep("a", 1), ep("b", 2), ep("c", 3)]).unwrap();
+        assert_eq!(lib.podcast_episode(eps[1].id).unwrap().unwrap().position_ms, 90_000, "refresh keeps the place");
+        assert_eq!(lib.podcasts().unwrap()[0].episode_count, 3);
+        lib.mark_episode(eps[1].id, true).unwrap();
+        assert_eq!(lib.podcasts().unwrap()[0].unplayed, 2);
+        lib.delete_podcast(pid).unwrap();
+        assert!(lib.podcasts().unwrap().is_empty());
         let pl = lib.create_playlist("Road trip", &[first_track.id]).unwrap();
         let second_id = lib.all_tracks().unwrap()[1].id;
         lib.add_to_playlist(pl, &[second_id, first_track.id]).unwrap();

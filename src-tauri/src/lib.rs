@@ -6,8 +6,12 @@ mod covers;
 mod library;
 mod nts;
 mod player;
+mod podcasts;
+mod stream;
+mod sync;
 mod youtube;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -20,7 +24,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use covers::{CoverCache, Palette};
 use library::{Album, ArtistSummary, Library, Lyrics, Playlist, ScanReport, SmartKind, Stats, Track, TrackDetails};
-use player::{Command, Player, PlayerState, Repeat};
+use player::{Command, Player, PlayerState, Repeat, Resolved};
 use youtube::client::{Client as YtClient, SearchResults};
 use youtube::download::{DlItem, Downloader, Host, YtSettings};
 use youtube::parser::{join_artists, YtAlbum, YtArtistPage, YtTrack};
@@ -29,8 +33,15 @@ use youtube::ytdlp;
 const FOLDER_KEY: &str = "library_folder";
 const YT_KEY: &str = "youtube";
 
+/// Stream addresses from yt-dlp by video id, reused for a few hours.
+type UrlCache = Mutex<HashMap<String, (String, HashMap<String, String>, std::time::Instant)>>;
+const URL_TTL: Duration = Duration::from_secs(4 * 3600);
+
 struct AppState {
+    sync_cancel: Arc<AtomicBool>,
+    syncing: Arc<AtomicBool>,
     nts: nts::Client,
+    stream_urls: Arc<UrlCache>,
     db_path: PathBuf,
     library: Mutex<Library>,
     covers: CoverCache,
@@ -105,7 +116,73 @@ fn yt_queue_track(t: &YtTrack, album_artist: &str) -> Track {
         favourite: false,
         youtube_id: Some(t.video_id.clone()),
         art_url: (!t.thumbnail.is_empty()).then(|| t.thumbnail.clone()),
+        resume_ms: None,
     }
+}
+
+/// The stream address for a video, from the cache or yt-dlp.
+fn youtube_stream_url(app: &AppHandle, video_id: &str) -> Result<(String, HashMap<String, String>), String> {
+    let state = app.state::<AppState>();
+    if let Some((u, h, at)) = state.stream_urls.lock().get(video_id) {
+        if at.elapsed() < URL_TTL {
+            return Ok((u.clone(), h.clone()));
+        }
+    }
+    let settings = state.yt_settings();
+    let exe = ytdlp::find_ytdlp(Some(&settings.ytdlp_path))
+        .ok_or("Playing from YouTube Music needs yt-dlp. Install it, or set its location in Settings → YouTube Music.")?;
+    let (u, h) = youtube::download::stream_url(&exe, &settings.cookies_from_browser, video_id)?;
+    state.stream_urls.lock().insert(video_id.to_string(), (u.clone(), h.clone(), std::time::Instant::now()));
+    Ok((u, h))
+}
+
+/// Resolves a non-local queue entry:
+/// - `ytmusic:<id>`: the cached file, else streamed while it caches;
+/// - `podcast:<episode id>`: likewise from the episode's audio URL;
+/// - `ytdl:<url>`: fetched whole by yt-dlp (NTS archive on SoundCloud/Mixcloud).
+fn resolve_track(app: &AppHandle, cache: &Path, t: &Track) -> Result<Resolved, String> {
+    if let Some(id) = t.path.strip_prefix("ytmusic:") {
+        let base = cache.join(id);
+        if let Some(p) = ytdlp::existing_file(&base) {
+            return Ok(Resolved::File(p.to_string_lossy().into()));
+        }
+        match youtube_stream_url(app, id).and_then(|(url, headers)| stream::open(&url, headers, &base.with_extension("m4a"))) {
+            Ok(o) => return Ok(Resolved::Stream(o)),
+            Err(e) => {
+                // An expired or refused address: forget it and fall back to downloading first.
+                log::warn!("streaming {id} failed ({e}); downloading instead");
+                app.state::<AppState>().stream_urls.lock().remove(id);
+            }
+        }
+        return resolve_youtube(app, cache, t).map(Resolved::File);
+    }
+    if let Some(ep) = t.path.strip_prefix("podcast:") {
+        let id: i64 = ep.parse().map_err(|_| "Bad episode id")?;
+        let e = app.state::<AppState>().library.lock().podcast_episode(id).map_err(err)?.ok_or("Episode not found")?;
+        let ext = podcasts::audio_ext(&e.audio_url);
+        let final_path = cache.join("podcasts").join(format!("{id}.{ext}"));
+        if final_path.is_file() {
+            return Ok(Resolved::File(final_path.to_string_lossy().into()));
+        }
+        return stream::open(&e.audio_url, HashMap::new(), &final_path).map(Resolved::Stream);
+    }
+    resolve_youtube(app, cache, t).map(Resolved::File)
+}
+
+/// Looks up the next YouTube track's stream address in the background so it
+/// starts without waiting on yt-dlp.
+fn prefetch_next(app: &AppHandle, s: &PlayerState) {
+    let Some(i) = s.index else { return };
+    let Some(next) = s.queue.get(i + 1) else { return };
+    let Some(id) = next.path.strip_prefix("ytmusic:") else { return };
+    let state = app.state::<AppState>();
+    if state.stream_urls.lock().contains_key(id) {
+        return;
+    }
+    let (app, id) = (app.clone(), id.to_string());
+    std::thread::spawn(move || {
+        let _ = youtube_stream_url(&app, &id);
+    });
 }
 
 /// Fetches a YouTube track (or, for `ytdl:<url>`, any page yt-dlp can read,
@@ -599,6 +676,233 @@ async fn yt_status(state: State<'_, AppState>) -> Res<YtStatus> {
     })
 }
 
+// ---- Devices -------------------------------------------------------------
+
+const DEVICES_KEY: &str = "devices";
+
+fn device_configs(state: &AppState) -> Vec<sync::DeviceConfig> {
+    state.library.lock().setting(DEVICES_KEY).and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default()
+}
+
+#[tauri::command]
+async fn device_drives() -> Res<Vec<sync::Drive>> {
+    Ok(sync::drives())
+}
+
+#[tauri::command]
+async fn device_list(state: State<'_, AppState>) -> Res<Vec<sync::DeviceConfig>> {
+    Ok(device_configs(&state))
+}
+
+/// Saves a device's settings (keyed by its folder).
+#[tauri::command]
+async fn device_save(state: State<'_, AppState>, config: sync::DeviceConfig) -> Res<()> {
+    let mut all = device_configs(&state);
+    all.retain(|d| d.root != config.root);
+    all.push(config);
+    let json = serde_json::to_string(&all).map_err(err)?;
+    state.library.lock().set_setting(DEVICES_KEY, &json).map_err(err)
+}
+
+#[tauri::command]
+async fn device_forget(state: State<'_, AppState>, root: String) -> Res<()> {
+    let mut all = device_configs(&state);
+    all.retain(|d| d.root != root);
+    let json = serde_json::to_string(&all).map_err(err)?;
+    state.library.lock().set_setting(DEVICES_KEY, &json).map_err(err)
+}
+
+/// What a sync would copy and remove, without doing it.
+#[tauri::command]
+async fn device_plan(state: State<'_, AppState>, config: sync::DeviceConfig) -> Res<sync::Plan> {
+    let root = current_folder(&state).ok_or("Choose your music folder in Settings first.")?;
+    sync::plan(&state.library.lock(), &config, Path::new(&root)).map_err(|e| format!("{e:#}"))
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct SyncDone {
+    root: String,
+    report: Option<sync::Report>,
+    error: Option<String>,
+}
+
+/// Syncs in the background; progress arrives as `sync-progress`, the result as `sync-done`.
+#[tauri::command]
+async fn device_sync(app: AppHandle, state: State<'_, AppState>, config: sync::DeviceConfig) -> Res<()> {
+    if state.syncing.swap(true, Ordering::SeqCst) {
+        return Err("A sync is already running.".into());
+    }
+    state.sync_cancel.store(false, Ordering::SeqCst);
+    let lib_root = current_folder(&state).ok_or("Choose your music folder in Settings first.")?;
+    let db_path = state.db_path.clone();
+    let (cancel, busy) = (state.sync_cancel.clone(), state.syncing.clone());
+    std::thread::spawn(move || {
+        let result = Library::open(&db_path).and_then(|lib| {
+            let plan = sync::plan(&lib, &config, Path::new(&lib_root))?;
+            let h = app.clone();
+            sync::run(&config, &plan, &cancel, move |p| {
+                let _ = h.emit("sync-progress", &p);
+            })
+        });
+        busy.store(false, Ordering::SeqCst);
+        let done = match result {
+            Ok(r) => {
+                // Remember when it last synced.
+                let state = app.state::<AppState>();
+                let mut all = device_configs(&state);
+                if let Some(d) = all.iter_mut().find(|d| d.root == config.root) {
+                    d.last_sync = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                }
+                if let Ok(json) = serde_json::to_string(&all) {
+                    let _ = state.library.lock().set_setting(DEVICES_KEY, &json);
+                }
+                SyncDone { root: config.root.clone(), report: Some(r), error: None }
+            }
+            Err(e) => SyncDone { root: config.root.clone(), report: None, error: Some(format!("{e:#}")) },
+        };
+        let _ = app.emit("sync-done", done);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+async fn device_cancel(state: State<'_, AppState>) -> Res<()> {
+    state.sync_cancel.store(true, Ordering::SeqCst);
+    Ok(())
+}
+
+// ---- Podcasts ------------------------------------------------------------
+
+#[tauri::command]
+async fn podcast_search(term: String) -> Res<Vec<podcasts::SearchResult>> {
+    podcasts::search(&term).await.map_err(|e| format!("{e:#}"))
+}
+
+async fn subscribe(state: &AppState, feed_url: &str) -> Result<i64, String> {
+    let (info, eps) = podcasts::fetch_feed(feed_url).await.map_err(|e| format!("{e:#}"))?;
+    state.library.lock().save_podcast(feed_url, &info, &eps).map_err(err)
+}
+
+#[tauri::command]
+async fn podcast_subscribe(state: State<'_, AppState>, feed_url: String) -> Res<i64> {
+    subscribe(&state, feed_url.trim()).await
+}
+
+#[tauri::command]
+async fn podcast_unsubscribe(state: State<'_, AppState>, id: i64) -> Res<()> {
+    state.library.lock().delete_podcast(id).map_err(err)
+}
+
+#[tauri::command]
+async fn podcast_list(state: State<'_, AppState>) -> Res<Vec<library::Podcast>> {
+    state.library.lock().podcasts().map_err(err)
+}
+
+#[tauri::command]
+async fn podcast_episodes(state: State<'_, AppState>, id: i64, offset: usize) -> Res<Vec<library::PodcastEpisode>> {
+    state.library.lock().podcast_episodes(id, 30, offset).map_err(err)
+}
+
+#[tauri::command]
+async fn podcast_latest(state: State<'_, AppState>) -> Res<Vec<library::PodcastEpisode>> {
+    state.library.lock().latest_episodes(30).map_err(err)
+}
+
+#[tauri::command]
+async fn podcast_mark(state: State<'_, AppState>, id: i64, played: bool) -> Res<()> {
+    state.library.lock().mark_episode(id, played).map_err(err)
+}
+
+/// Re-reads feeds: one podcast, or every one when `id` is None.
+#[tauri::command]
+async fn podcast_refresh(state: State<'_, AppState>, id: Option<i64>) -> Res<u32> {
+    let feeds: Vec<String> = state.library.lock().podcasts().map_err(err)?.into_iter().filter(|p| id.map(|i| i == p.id).unwrap_or(true)).map(|p| p.feed_url).collect();
+    let mut ok = 0;
+    for f in feeds {
+        if subscribe(&state, &f).await.is_ok() {
+            ok += 1;
+        }
+    }
+    Ok(ok)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportResult {
+    added: u32,
+    failed: Vec<String>,
+}
+
+/// Imports an OPML file (Pocket Casts and most podcast apps can export one).
+#[tauri::command]
+async fn podcast_import_opml(state: State<'_, AppState>, path: String) -> Res<ImportResult> {
+    let xml = std::fs::read_to_string(&path).map_err(|e| format!("Couldn't read {path}: {e}"))?;
+    let feeds = podcasts::parse_opml(&xml).map_err(|e| format!("{e:#}"))?;
+    let mut result = ImportResult { added: 0, failed: vec![] };
+    for chunk in feeds.chunks(4) {
+        let fetched = futures::future::join_all(chunk.iter().map(|(_, url)| podcasts::fetch_feed(url))).await;
+        for ((title, url), r) in chunk.iter().zip(fetched) {
+            match r.map_err(|e| format!("{e:#}")).and_then(|(info, eps)| state.library.lock().save_podcast(url, &info, &eps).map_err(err)) {
+                Ok(_) => result.added += 1,
+                Err(e) => result.failed.push(format!("{}: {e}", if title.is_empty() { url } else { title })),
+            }
+        }
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+async fn podcast_export_opml(state: State<'_, AppState>, path: String) -> Res<u32> {
+    let pods = state.library.lock().podcasts().map_err(err)?;
+    let feeds: Vec<(String, String)> = pods.iter().map(|p| (p.title.clone(), p.feed_url.clone())).collect();
+    std::fs::write(&path, podcasts::write_opml(&feeds)).map_err(|e| format!("Couldn't write {path}: {e}"))?;
+    Ok(feeds.len() as u32)
+}
+
+/// Plays episodes in order from `start`, each resuming where it was left.
+#[tauri::command]
+async fn podcast_play(state: State<'_, AppState>, ids: Vec<i64>, start: usize) -> Res<()> {
+    let queue: Vec<Track> = {
+        let lib = state.library.lock();
+        let pods = lib.podcasts().map_err(err)?;
+        ids.iter()
+            .filter_map(|id| lib.podcast_episode(*id).ok().flatten())
+            .map(|e| {
+                let pod = pods.iter().find(|p| p.id == e.podcast_id);
+                Track {
+                    id: podcasts::queue_id(e.id),
+                    path: format!("podcast:{}", e.id),
+                    title: e.title.clone(),
+                    artist: e.podcast_title.clone(),
+                    album: e.podcast_title.clone(),
+                    album_artist: pod.map(|p| p.author.clone()).unwrap_or_default(),
+                    year: None,
+                    track_no: None,
+                    disc_no: None,
+                    duration_ms: e.duration_sec * 1000,
+                    format: "Podcast".into(),
+                    sample_rate: None,
+                    bitrate: None,
+                    added_at: 0,
+                    album_id: format!("pod:{}", e.podcast_id),
+                    play_count: 0,
+                    last_played: None,
+                    favourite: false,
+                    youtube_id: None,
+                    art_url: Some(if e.image.is_empty() { pod.map(|p| p.image.clone()).unwrap_or_default() } else { e.image.clone() }).filter(|u| !u.is_empty()),
+                    resume_ms: (!e.played && e.position_ms > 0).then_some(e.position_ms),
+                }
+            })
+            .collect()
+    };
+    if queue.is_empty() {
+        return Err("Nothing to play".into());
+    }
+    state.player.send(Command::Load { queue, start: start.min(ids.len().saturating_sub(1)) });
+    Ok(())
+}
+
 // ---- Radio (NTS) ---------------------------------------------------------
 
 #[tauri::command]
@@ -654,6 +958,7 @@ fn radio_track(path: String, title: &str, subtitle: &str, image: &str, key: &str
         favourite: false,
         youtube_id: None,
         art_url: (!image.is_empty()).then(|| image.to_string()),
+        resume_ms: None,
     }
 }
 
@@ -795,9 +1100,19 @@ pub fn run() {
             let resolve_handle = app.handle().clone();
             let yt_cache = cache_dir.join("youtube");
             prune_cache(&yt_cache);
+            let last_index: Mutex<Option<(usize, String)>> = Mutex::new(None);
             let player = Player::spawn(
                 Box::new(move |s: &PlayerState| {
                     let _ = handle.emit("player-state", s);
+                    // When the track changes: line up the next one, keep podcast places.
+                    let now = s.index.and_then(|i| s.queue.get(i).map(|t| (i, t.path.clone())));
+                    let mut last = last_index.lock();
+                    if now != *last {
+                        prefetch_next(&handle, s);
+                        *last = now;
+                    }
+                    drop(last);
+                    podcasts::remember_position(&handle, s);
                 }),
                 // Count the play, then tell the UI so play counts refresh.
                 Box::new(move |t: &Track| {
@@ -807,7 +1122,7 @@ pub fn run() {
                     }
                     let _ = played_handle.emit("track-played", t.id);
                 }),
-                Box::new(move |t: &Track| resolve_youtube(&resolve_handle, &yt_cache, t)),
+                Box::new(move |t: &Track| resolve_track(&resolve_handle, &yt_cache, t)),
             );
 
             app.manage(AppState {
@@ -818,8 +1133,23 @@ pub fn run() {
                 scanning: Arc::new(AtomicBool::new(false)),
                 yt: YtClient::new(),
                 nts: nts::Client::new(cache_dir.clone()),
+                stream_urls: Arc::new(Mutex::new(HashMap::new())),
+                sync_cancel: Arc::new(AtomicBool::new(false)),
+                syncing: Arc::new(AtomicBool::new(false)),
                 downloader: Downloader::new(Arc::new(AppHost { app: app.handle().clone() })),
             });
+
+            // New podcast episodes: refresh feeds older than six hours, quietly.
+            {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let state = handle.state::<AppState>();
+                    let stale = state.library.lock().stale_podcasts(6 * 3600).unwrap_or_default();
+                    for f in stale {
+                        let _ = subscribe(&state, &f).await;
+                    }
+                });
+            }
 
             // Pick up changes made while the app was closed.
             if let Some(f) = folder {
@@ -860,6 +1190,24 @@ pub fn run() {
             move_in_queue,
             clear_queue,
             yt_search,
+            podcast_search,
+            device_drives,
+            device_list,
+            device_save,
+            device_forget,
+            device_plan,
+            device_sync,
+            device_cancel,
+            podcast_subscribe,
+            podcast_unsubscribe,
+            podcast_list,
+            podcast_episodes,
+            podcast_latest,
+            podcast_mark,
+            podcast_refresh,
+            podcast_import_opml,
+            podcast_export_opml,
+            podcast_play,
             yt_home,
             nts_live,
             nts_mixtapes,
