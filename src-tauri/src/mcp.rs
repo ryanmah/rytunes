@@ -42,7 +42,7 @@ pub fn read_info() -> Option<Info> {
 
 // ---- Tools --------------------------------------------------------------
 
-const INSTRUCTIONS: &str = "ryTunes is the user's music player. Use these tools to make playlists and recommendations.
+pub const INSTRUCTIONS: &str = "ryTunes is the user's music player. Use these tools to make playlists and recommendations.
 
 - Start with listening_profile to learn the user's taste (most-played artists and songs, favourites, recent plays) when a request depends on it (\"based on what I listen to\", \"more like my favourites\").
 - For \"in the style of <artist>\": youtube_artist gives that artist's albums and YouTube Music's related artists; use your own knowledge of the scene too, then search_youtube_music for specific songs by the artists you pick. Prefer a varied, well-sequenced list over many songs by one artist.

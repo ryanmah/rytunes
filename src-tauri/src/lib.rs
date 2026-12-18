@@ -6,6 +6,7 @@ mod addons;
 mod covers;
 mod import;
 mod mcp;
+mod assistant;
 mod library;
 mod nts;
 mod player;
@@ -1619,6 +1620,46 @@ async fn mcp_set_enabled(app: AppHandle, state: State<'_, AppState>, enabled: bo
     Ok(())
 }
 
+const ASSISTANT_ENGINE_KEY: &str = "assistant_engine";
+
+#[tauri::command]
+async fn assistant_setup(state: State<'_, AppState>) -> Res<assistant::Setup> {
+    let preferred = state.library.lock().setting(ASSISTANT_ENGINE_KEY).unwrap_or_default();
+    Ok(assistant::setup(&preferred))
+}
+
+#[tauri::command]
+async fn assistant_configure(state: State<'_, AppState>, engine: Option<String>, api_key: Option<String>) -> Res<assistant::Setup> {
+    if let Some(k) = api_key {
+        assistant::set_api_key(&k)?;
+    }
+    if let Some(e) = engine {
+        state.library.lock().set_setting(ASSISTANT_ENGINE_KEY, &e).map_err(err)?;
+    }
+    let preferred = state.library.lock().setting(ASSISTANT_ENGINE_KEY).unwrap_or_default();
+    Ok(assistant::setup(&preferred))
+}
+
+/// Starts answering a prompt; steps arrive as "assistant-event" tagged with `turn`.
+#[tauri::command]
+async fn assistant_ask(app: AppHandle, state: State<'_, AppState>, prompt: String, turn: u64) -> Res<()> {
+    let preferred = state.library.lock().setting(ASSISTANT_ENGINE_KEY).unwrap_or_default();
+    let setup = assistant::setup(&preferred);
+    if setup.engine.is_empty() {
+        return Err("Set up the assistant first: install Claude Code, or add an Anthropic API key.".into());
+    }
+    // Claude Code reaches the tools through ryTunes' MCP server.
+    if setup.engine == "claude-code" {
+        mcp::start(&app)?;
+    }
+    assistant::ask(app, prompt, turn, setup.engine)
+}
+
+#[tauri::command]
+fn assistant_reset() {
+    assistant::reset();
+}
+
 #[tauri::command]
 async fn mcp_add_to_claude_desktop() -> Res<String> {
     mcp::add_to_claude_desktop().map(|p| p.to_string_lossy().to_string())
@@ -1801,6 +1842,10 @@ pub fn run() {
             nts_shows,
             nts_show,
             nts_episodes,
+            assistant_setup,
+            assistant_configure,
+            assistant_ask,
+            assistant_reset,
             mcp_status,
             mcp_set_enabled,
             mcp_add_to_claude_desktop,

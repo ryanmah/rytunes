@@ -2,6 +2,7 @@
   import {
     House, Compass, Radio, Podcast, ListMusic, Disc3, Music, User, MonitorSmartphone,
     Clock, ChartNoAxesColumn, CircleSlash, Heart, SlidersHorizontal, ChevronsLeft, ChevronDown,
+    Sparkles,
   } from 'lucide-svelte';
   import { app, type Route } from '../lib/app.svelte';
   import { startRowDrag, justDragged } from '../lib/dragsort';
@@ -18,6 +19,7 @@
       { name: 'YouTube Music', icon: Compass, route: { page: 'yt' } },
       { name: 'Radio', icon: Radio, route: { page: 'radio' } },
       { name: 'Podcasts', icon: Podcast, route: { page: 'podcasts' } },
+      ...(app.assistantOn ? [{ name: 'Assistant', icon: Sparkles, route: { page: 'assistant' } as Route }] : []),
       ...app.addons.filter((a) => a.enabled).map((a) => ({
         name: a.manifest.name, icon: addonIcon(a.manifest.icon), iconUrl: addonIconUrl(a.manifest.icon),
         route: { page: 'addon', id: a.manifest.id } as Route,
@@ -47,7 +49,7 @@
     });
   }
   let sections = $state(load());
-  $effect(() => { app.addons; sections = load(); });
+  $effect(() => { app.addons; app.assistantOn; sections = load(); });
   let collapsed = $state<Record<string, boolean>>(JSON.parse(localStorage.getItem('sidebar.collapsed') ?? '{}'));
   let dropAt = $state<{ key: string; gap: number } | null>(null);
   const lists: Record<string, HTMLDivElement> = {};

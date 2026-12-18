@@ -41,12 +41,20 @@
   async function toggleMcp(on: boolean) {
     try { await api.mcpSetEnabled(on); } catch (e) { app.notify(String(e)); }
     await loadMcp();
+    app.assistantOn = !!mcp?.enabled;
   }
   async function addToClaude() {
     try { const p = await api.mcpAddToClaudeDesktop(); app.notify('Added. Quit and reopen Claude Desktop to use it.'); console.info(p); }
     catch (e) { app.notify(String(e)); }
     await loadMcp();
   }
+  // The in-app Assistant page: Claude Code or an API key.
+  let aSetup = $state<Awaited<ReturnType<typeof api.assistantSetup>> | null>(null);
+  let apiKey = $state('');
+  $effect(() => { api.assistantSetup().then((x) => (aSetup = x)); });
+  async function setEngine(engine: string) { aSetup = await api.assistantConfigure(engine, null); }
+  async function saveApiKey() { aSetup = await api.assistantConfigure('api', apiKey); apiKey = ''; app.notify('API key saved'); }
+  async function removeApiKey() { aSetup = await api.assistantConfigure('claude-code', ''); }
   const claudeCode = $derived(mcp?.command ? `claude mcp add rytunes -- "${mcp.command}" --mcp` : '');
 
   // Addons.
@@ -196,6 +204,16 @@
                 <div class="step"><span class="src">Claude Code:</span> <code>{claudeCode}</code>
                   <button class="icon-btn" title="Copy" onclick={() => { navigator.clipboard.writeText(claudeCode); app.notify('Copied'); }}><Copy size={13} /></button></div>
               {/if}
+              <div class="step assist">
+                <span class="src">Assistant page uses:</span>
+                <label class="check"><input type="radio" name="engine" checked={aSetup?.engine === 'claude-code'} disabled={!aSetup?.claudeCode} onchange={() => setEngine('claude-code')} /> Claude Code {aSetup?.claudeCode ? '(your Claude plan)' : '(not installed)'}</label>
+                <label class="check"><input type="radio" name="engine" checked={aSetup?.engine === 'api'} disabled={!aSetup?.hasApiKey} onchange={() => setEngine('api')} /> Anthropic API key {aSetup?.hasApiKey ? '' : '(none saved)'}</label>
+              </div>
+              <form class="step" onsubmit={(e) => { e.preventDefault(); saveApiKey(); }}>
+                <input class="keyin" type="password" autocomplete="off" placeholder={aSetup?.hasApiKey ? 'API key saved: paste a new one to replace it' : 'Anthropic API key (sk-ant-…), billed per use'} bind:value={apiKey} />
+                <button class="pill small" type="submit" disabled={!apiKey.trim()}>Save</button>
+                {#if aSetup?.hasApiKey}<button class="pill small" type="button" onclick={removeApiKey}>Remove</button>{/if}
+              </form>
               <div class="src">ryTunes opens by itself when Claude needs it. YouTube Music songs Claude picks are downloaded into your library and fill in their playlist spots as they finish.</div>
             </div>
           {/if}
@@ -354,6 +372,8 @@
   .step { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
   .step code { font-size: 11px; background: var(--bg-input); padding: 4px 8px; border-radius: 6px; word-break: break-all; }
   .step .icon-btn { width: 26px; height: 26px; }
+  .keyin { flex: 1; min-width: 220px; height: 30px; border-radius: 8px; background: var(--bg-input); border: 1px solid var(--border-strong); padding: 0 10px; outline: none; color: #fff; font-size: 12px; }
+  .step.assist .check { font-size: 12px; }
   .okline { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }
   .addform { display: flex; gap: 8px; margin-top: 12px; }
   .addform input { flex: 1; height: 36px; border-radius: 8px; background: var(--bg-input); border: 1px solid var(--border-strong); padding: 0 10px; outline: none; font-size: 13px; color: #fff; min-width: 0; }

@@ -9,6 +9,7 @@ export type Route =
   | { page: 'podcasts' }
   | { page: 'podcast'; id: number }
   | { page: 'devices' }
+  | { page: 'assistant' }
   | { page: 'addon'; id: string; browse?: string }
   | { page: 'albums' }
   | { page: 'album'; id: string }
@@ -41,6 +42,9 @@ const WARM = { primary: '#c25a1e', secondary: '#7a1e3a' };
 class AppStore {
   route = $state<Route>({ page: 'home' });
   addons = $state<AddonInfo[]>([]);
+  /** The Claude assistant addon is on: shows the Assistant page in the sidebar. */
+  assistantOn = $state(false);
+  async loadAssistantOn() { try { this.assistantOn = (await api.mcpStatus()).enabled; } catch { /* ignore */ } }
   /** Files being copied in after a drop. */
   importing = $state<{ done: number; total: number; current: string | null } | null>(null);
   async importPaths(paths: string[]) {
@@ -225,6 +229,7 @@ class AppStore {
       else if (d.report) this.notify(d.report.cancelled ? 'Sync stopped' : `Synced: ${d.report.copied} copied, ${d.report.removed} removed`);
     });
     this.loadAddons();
+    this.loadAssistantOn();
     await events.importProgress((p) => (this.importing = p));
     await events.importDone((r) => {
       this.importing = null;

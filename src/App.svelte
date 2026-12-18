@@ -25,6 +25,7 @@
   import SearchPage from './components/SearchPage.svelte';
   import RadioPage from './components/RadioPage.svelte';
   import AddonPage from './components/AddonPage.svelte';
+  import AssistantPage from './components/AssistantPage.svelte';
   import PodcastsPage from './components/PodcastsPage.svelte';
   import PodcastPage from './components/PodcastPage.svelte';
   import DevicesPage from './components/DevicesPage.svelte';
@@ -87,6 +88,8 @@
           <SearchPage q={app.route.q} />
         {:else if app.route.page === 'radio'}
           <RadioPage />
+        {:else if app.route.page === 'assistant'}
+          <AssistantPage />
         {:else if app.route.page === 'addon'}
           {#key `${app.route.id}|${app.route.browse ?? ''}`}<AddonPage id={app.route.id} browse={app.route.browse ?? ''} />{/key}
         {:else if app.route.page === 'podcasts'}
