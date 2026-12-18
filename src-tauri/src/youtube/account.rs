@@ -98,6 +98,10 @@ impl Auth {
 static COOKIE_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
 static RUN: AtomicU64 = AtomicU64::new(0);
 
+pub fn has_session() -> bool {
+    COOKIE_FILE.lock().as_ref().is_some_and(|p| p.exists())
+}
+
 pub fn set_cookie_file(path: Option<PathBuf>) {
     *COOKIE_FILE.lock() = path;
 }

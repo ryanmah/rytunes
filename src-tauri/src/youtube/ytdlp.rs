@@ -61,7 +61,28 @@ pub fn command(program: &Path) -> Command {
     let mut c = Command::new(program);
     #[cfg(windows)]
     c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    // Its own process group, so a stuck run can be stopped with everything it started.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        c.process_group(0);
+    }
     c
+}
+
+/// Stops a process and everything it started (ffmpeg, a JavaScript runtime,
+/// the second process a bundled yt-dlp.exe runs).
+pub fn kill_tree(child: &mut std::process::Child) {
+    let pid = child.id().to_string();
+    #[cfg(windows)]
+    {
+        let _ = command(Path::new("taskkill")).args(["/T", "/F", "/PID", &pid]).output();
+    }
+    #[cfg(unix)]
+    {
+        let _ = Command::new("kill").args(["-s", "KILL", "--", &format!("-{pid}")]).output();
+    }
+    let _ = child.kill();
 }
 
 pub fn version(ytdlp: &Path) -> Option<String> {
@@ -69,22 +90,51 @@ pub fn version(ytdlp: &Path) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// Player clients to try in turn when YouTube refuses a stream (HTTP 403):
-/// the default first, then clients that need no proof-of-origin token.
-pub const FALLBACK_CLIENTS: &[Option<&str>] = &[None, Some("visionos"), Some("tv_samsung"), Some("web_safari"), Some("tv")];
+/// What to try in turn when YouTube refuses: yt-dlp's default, then
+/// clients that need no proof-of-origin token, all without the account; the
+/// signed-in session (or browser cookies) only last. With cookies yt-dlp
+/// drops the token-free clients and needs a JavaScript runtime for the rest,
+/// so the account goes last rather than first.
+pub const FALLBACK_CLIENTS: &[(Option<&str>, bool)] = &[
+    (None, false),
+    (Some("visionos"), false),
+    (Some("tv_samsung"), false),
+    (Some("web_safari"), false),
+    (Some("tv"), false),
+    (None, true),
+];
 
 pub fn client_args(attempt: usize) -> Vec<String> {
-    match FALLBACK_CLIENTS.get(attempt).copied().flatten() {
+    match FALLBACK_CLIENTS.get(attempt).and_then(|(c, _)| *c) {
         Some(c) => vec!["--extractor-args".into(), format!("youtube:player_client={c}")],
         None => vec![],
     }
 }
 
+/// How many attempts make sense: the account attempt only when there are cookies to use.
+pub fn attempts(cookies_from_browser: &str) -> usize {
+    if super::account::has_session() || !cookies_from_browser.is_empty() {
+        FALLBACK_CLIENTS.len()
+    } else {
+        FALLBACK_CLIENTS.len() - 1
+    }
+}
+
+/// Whether another client might succeed where this one failed.
 pub fn is_refused(err: &str) -> bool {
+    let l = err.to_lowercase();
     err.contains("403")
-        || err.to_lowercase().contains("forbidden")
-        || err.contains("Requested format is not available")
-        || err.contains("Only images are available")
+        || l.contains("forbidden")
+        || l.contains("requested format is not available")
+        || l.contains("only images are available")
+        || l.contains("no player clients")
+        || l.contains("sign in to confirm")
+        || l.contains("po token")
+        || l.contains("javascript")
+        || l.contains("challenge")
+        || l.contains("stopped responding")
+        || l.contains("http error 5")
+        || l.contains("timed out")
 }
 
 /// The download URL uses www.youtube.com: the music.youtube.com (web_music)
@@ -97,13 +147,16 @@ pub fn watch_url(video_id: &str) -> String {
     format!("https://music.youtube.com/watch?v={video_id}")
 }
 
-pub fn common_args(cookies_from_browser: &str) -> Vec<String> {
-    let mut a: Vec<String> = ["--no-playlist", "--no-warnings", "--encoding", "utf-8"].map(String::from).to_vec();
-    // The signed-in session wins over reading a browser's cookies.
-    if let Some(file) = super::account::cookie_copy_for_run() {
-        a.extend(["--cookies".into(), file.to_string_lossy().to_string()]);
-    } else if !cookies_from_browser.is_empty() {
-        a.extend(["--cookies-from-browser".into(), cookies_from_browser.to_string()]);
+/// Arguments every run gets; cookies only on the attempts that use the account.
+pub fn common_args(cookies_from_browser: &str, attempt: usize) -> Vec<String> {
+    let mut a: Vec<String> = ["--no-playlist", "--no-warnings", "--encoding", "utf-8", "--socket-timeout", "20"].map(String::from).to_vec();
+    if FALLBACK_CLIENTS.get(attempt).is_some_and(|(_, account)| *account) {
+        // The signed-in session wins over reading a browser's cookies.
+        if let Some(file) = super::account::cookie_copy_for_run() {
+            a.extend(["--cookies".into(), file.to_string_lossy().to_string()]);
+        } else if !cookies_from_browser.is_empty() {
+            a.extend(["--cookies-from-browser".into(), cookies_from_browser.to_string()]);
+        }
     }
     if let Some(ff) = find("ffmpeg") {
         a.extend(["--ffmpeg-location".into(), ff.to_string_lossy().to_string()]);

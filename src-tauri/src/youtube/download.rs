@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 use lofty::config::WriteOptions;
@@ -265,9 +266,9 @@ impl Downloader {
         }
         let id = job.track.video_id.clone();
         let mut last_err = String::new();
-        for attempt in 0..ytdlp::FALLBACK_CLIENTS.len() {
+        for attempt in 0..ytdlp::attempts(&settings.cookies_from_browser) {
             let args = download_args(&settings.format, attempt, &settings.cookies_from_browser, &job.base, &id);
-            match run_ytdlp(&exe, &args, |p| self.update(&id, |i| i.progress = p)) {
+            match run_ytdlp(&exe, &args, DOWNLOAD_STALL, |p| self.update(&id, |i| i.progress = p)) {
                 Ok(Some(path)) if path.is_file() => return Ok(path),
                 Ok(_) => {
                     if let Some(p) = ytdlp::existing_file(&job.base) {
@@ -290,7 +291,7 @@ impl Downloader {
 }
 
 pub fn download_args(format: &str, attempt: usize, cookies: &str, base: &Path, video_id: &str) -> Vec<String> {
-    let mut a = ytdlp::common_args(cookies);
+    let mut a = ytdlp::common_args(cookies, attempt);
     match format {
         "opus" => a.extend(["-f", "bestaudio[acodec=opus]/bestaudio/best", "-x", "--audio-format", "opus"].map(String::from)),
         "mp3" => a.extend(["-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "0"].map(String::from)),
@@ -314,7 +315,7 @@ pub fn download_args(format: &str, attempt: usize, cookies: &str, base: &Path, v
 /// Args for any page yt-dlp understands (SoundCloud, Mixcloud…). Prefers
 /// formats the player can decode (MP3/AAC) over Opus.
 pub fn url_args(cookies: &str, base: &Path, url: &str) -> Vec<String> {
-    let mut a = ytdlp::common_args(cookies);
+    let mut a = ytdlp::common_args(cookies, 0);
     a.extend(["-f", "bestaudio[ext=mp3]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[acodec=mp3]/bestaudio/best"].map(String::from));
     if ytdlp::find("ffmpeg").is_some() {
         // If only Opus is offered, convert it to something we can play.
@@ -333,27 +334,26 @@ pub fn url_args(cookies: &str, base: &Path, url: &str) -> Vec<String> {
 /// in M4A, which the player decodes; tries the fallback clients on refusal.
 pub fn stream_url(exe: &Path, cookies: &str, video_id: &str) -> std::result::Result<(String, std::collections::HashMap<String, String>), String> {
     let mut last = String::new();
-    for attempt in 0..ytdlp::FALLBACK_CLIENTS.len() {
-        let mut a = ytdlp::common_args(cookies);
+    for attempt in 0..ytdlp::attempts(cookies) {
+        let mut a = ytdlp::common_args(cookies, attempt);
         a.extend(["-f", "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]"].map(String::from));
         a.extend(ytdlp::client_args(attempt));
         a.extend(["-O", "%(url)s", "-O", "%(http_headers)j"].map(String::from));
         a.push(ytdlp::download_url(video_id));
-        let out = ytdlp::command(exe).args(&a).stdin(Stdio::null()).output().map_err(|e| format!("Couldn't start yt-dlp: {e}"))?;
-        if out.status.success() {
-            let text = String::from_utf8_lossy(&out.stdout);
-            let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
-            if let Some(url) = lines.next().filter(|u| u.starts_with("http")) {
-                let headers = lines.next().and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
-                return Ok((url.to_string(), headers));
+        let started = std::time::Instant::now();
+        match run_capture(exe, &a, LOOKUP_TIMEOUT) {
+            Ok(text) => {
+                let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+                if let Some(url) = lines.next().filter(|u| u.starts_with("http")) {
+                    let headers = lines.next().and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
+                    log::info!("{video_id}: yt-dlp attempt {} found the stream in {:?}", attempt + 1, started.elapsed());
+                    return Ok((url.to_string(), headers));
+                }
+                last = "yt-dlp didn't return a stream address.".into();
             }
-            last = "yt-dlp didn't return a stream address.".into();
-        } else {
-            last = String::from_utf8_lossy(&out.stderr).lines().filter(|l| l.contains("ERROR")).collect::<Vec<_>>().join("\n");
-            if last.is_empty() {
-                last = format!("yt-dlp exited with {}", out.status);
-            }
+            Err(e) => last = e,
         }
+        log::warn!("{video_id}: yt-dlp attempt {} failed after {:?}: {last}", attempt + 1, started.elapsed());
         if !ytdlp::is_refused(&last) {
             break;
         }
@@ -362,7 +362,33 @@ pub fn stream_url(exe: &Path, cookies: &str, video_id: &str) -> std::result::Res
 }
 
 /// Runs yt-dlp, reporting progress; Ok(final path if printed) or Err(error lines).
-pub fn run_ytdlp(exe: &Path, args: &[String], mut progress: impl FnMut(u8)) -> std::result::Result<Option<PathBuf>, String> {
+/// A download that prints nothing for this long is stuck.
+pub const DOWNLOAD_STALL: Duration = Duration::from_secs(90);
+/// Looking up a stream address should take seconds.
+pub const LOOKUP_TIMEOUT: Duration = Duration::from_secs(45);
+
+/// Kills `child` if `activity` isn't touched for `stall`. Returns a flag
+/// that's set when it did.
+fn watchdog(child: Arc<Mutex<std::process::Child>>, activity: Arc<Mutex<std::time::Instant>>, stall: Duration) -> Arc<std::sync::atomic::AtomicBool> {
+    let killed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = killed.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let mut c = child.lock();
+        if matches!(c.try_wait(), Ok(Some(_)) | Err(_)) {
+            return;
+        }
+        if activity.lock().elapsed() > stall {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            ytdlp::kill_tree(&mut c);
+            return;
+        }
+    });
+    killed
+}
+
+/// Runs yt-dlp and returns its output, giving up after `timeout`.
+pub fn run_capture(exe: &Path, args: &[String], timeout: Duration) -> std::result::Result<String, String> {
     let mut child = ytdlp::command(exe)
         .args(args)
         .stdout(Stdio::piped())
@@ -370,13 +396,72 @@ pub fn run_ytdlp(exe: &Path, args: &[String], mut progress: impl FnMut(u8)) -> s
         .stdin(Stdio::null())
         .spawn()
         .map_err(|e| format!("Couldn't start yt-dlp ({}): {e}", exe.display()))?;
-    let stderr = child.stderr.take().unwrap();
-    let err_thread = std::thread::spawn(move || {
-        BufReader::new(stderr).lines().map_while(|l| l.ok()).collect::<Vec<_>>()
+    let (out, err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let (out_tx, out_rx) = std::sync::mpsc::channel();
+    let (err_tx, err_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = out_tx.send(std::io::read_to_string(out).unwrap_or_default());
     });
+    std::thread::spawn(move || {
+        let _ = err_tx.send(BufReader::new(err).lines().map_while(|l| l.ok()).collect::<Vec<_>>());
+    });
+    let child = Arc::new(Mutex::new(child));
+    // A fixed limit: activity never refreshes.
+    let killed = watchdog(child.clone(), Arc::new(Mutex::new(std::time::Instant::now())), timeout);
+    let status = wait_exit(&child);
+    // Leftover processes can hold the pipes open: don't wait on them for long.
+    let stdout = out_rx.recv_timeout(Duration::from_secs(3)).unwrap_or_default();
+    let err_lines = err_rx.recv_timeout(Duration::from_secs(3)).unwrap_or_default();
+    if killed.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(format!("yt-dlp stopped responding (timed out after {}s)", timeout.as_secs()));
+    }
+    if status.success() {
+        Ok(stdout)
+    } else {
+        let errors: Vec<_> = err_lines.iter().filter(|l| l.contains("ERROR")).cloned().collect();
+        Err(if errors.is_empty() { format!("yt-dlp exited with {status}") } else { errors.join("\n") })
+    }
+}
+
+fn wait_exit(child: &Arc<Mutex<std::process::Child>>) -> std::process::ExitStatus {
+    loop {
+        if let Ok(Some(s)) = child.lock().try_wait() {
+            return s;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+pub fn run_ytdlp(exe: &Path, args: &[String], stall: Duration, mut progress: impl FnMut(u8)) -> std::result::Result<Option<PathBuf>, String> {
+    let mut child = ytdlp::command(exe)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdin(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Couldn't start yt-dlp ({}): {e}", exe.display()))?;
+    let activity = Arc::new(Mutex::new(std::time::Instant::now()));
+    let stderr = child.stderr.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let act = activity.clone();
+    let (err_tx, err_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let lines = BufReader::new(stderr).lines().map_while(|l| l.ok()).inspect(|_| *act.lock() = std::time::Instant::now()).collect::<Vec<_>>();
+        let _ = err_tx.send(lines);
+    });
+    let (line_tx, line_rx) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(|l| l.ok()) {
+            if line_tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let child = Arc::new(Mutex::new(child));
+    let killed = watchdog(child.clone(), activity.clone(), stall);
     let mut file = None;
     let mut last = 255u8;
-    for line in BufReader::new(child.stdout.take().unwrap()).lines().map_while(|l| l.ok()) {
+    let mut handle = |line: &str| {
         let line = line.trim();
         if let Some(p) = line.strip_prefix("RYTUNES_FILE ") {
             file = Some(PathBuf::from(p));
@@ -389,9 +474,29 @@ pub fn run_ytdlp(exe: &Path, args: &[String], mut progress: impl FnMut(u8)) -> s
                 }
             }
         }
+    };
+    let status = loop {
+        match line_rx.recv_timeout(Duration::from_millis(200)) {
+            Ok(line) => {
+                *activity.lock() = std::time::Instant::now();
+                handle(&line);
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break wait_exit(&child),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if let Ok(Some(s)) = child.lock().try_wait() {
+                    // Exited: take what's already printed, then stop waiting.
+                    while let Ok(line) = line_rx.recv_timeout(Duration::from_millis(300)) {
+                        handle(&line);
+                    }
+                    break s;
+                }
+            }
+        }
+    };
+    let err_lines = err_rx.recv_timeout(Duration::from_secs(3)).unwrap_or_default();
+    if killed.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(format!("yt-dlp stopped responding (nothing for {}s)", stall.as_secs()));
     }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    let err_lines = err_thread.join().unwrap_or_default();
     if status.success() {
         Ok(file)
     } else {
@@ -474,5 +579,32 @@ fn tag_file(path: &Path, job: &Job, settings: &YtSettings) {
     })();
     if let Err(e) = result {
         log::warn!("tagging {}: {e:#}", path.display());
+    }
+}
+
+#[cfg(all(test, unix))]
+mod watchdog_tests {
+    use super::*;
+
+    #[test]
+    fn hung_ytdlp_is_killed() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("hang");
+        std::fs::write(&exe, "#!/bin/sh\nsleep 30\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let t = std::time::Instant::now();
+        let e = run_capture(&exe, &[], Duration::from_secs(1)).unwrap_err();
+        assert!(e.contains("stopped responding") && ytdlp::is_refused(&e), "{e}");
+        let e = run_ytdlp(&exe, &[], Duration::from_secs(1), |_| {}).unwrap_err();
+        assert!(e.contains("stopped responding"), "{e}");
+        assert!(t.elapsed() < Duration::from_secs(5), "took {:?}", t.elapsed());
+    }
+
+    #[test]
+    fn account_goes_last() {
+        assert!(!ytdlp::FALLBACK_CLIENTS[..ytdlp::FALLBACK_CLIENTS.len() - 1].iter().any(|(_, acc)| *acc));
+        assert!(ytdlp::FALLBACK_CLIENTS.last().unwrap().1);
+        assert!(ytdlp::is_refused("ERROR: No player clients have been requested"));
     }
 }

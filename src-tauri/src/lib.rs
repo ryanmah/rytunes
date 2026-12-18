@@ -185,14 +185,16 @@ fn resolve_track(app: &AppHandle, cache: &Path, t: &Track) -> Result<Resolved, S
                 // An expired or refused address: forget it, ask yt-dlp, and only then download first.
                 log::warn!("streaming {id} failed ({e})");
                 app.state::<AppState>().stream_urls.lock().remove(id);
-                let via_ytdlp = youtube_stream_url_ytdlp(app, id).and_then(|(url, headers)| {
-                    let o = stream::open(&url, headers.clone(), &target)?;
-                    app.state::<AppState>().stream_urls.lock().insert(id.to_string(), (url, headers, std::time::Instant::now()));
-                    Ok(o)
-                });
-                match via_ytdlp {
-                    Ok(o) => return Ok(Resolved::Stream(o)),
-                    Err(e) => log::warn!("streaming {id} via yt-dlp failed ({e}); downloading instead"),
+                match youtube_stream_url_ytdlp(app, id) {
+                    Ok((url, headers)) => match stream::open(&url, headers.clone(), &target) {
+                        Ok(o) => {
+                            app.state::<AppState>().stream_urls.lock().insert(id.to_string(), (url, headers, std::time::Instant::now()));
+                            return Ok(Resolved::Stream(o));
+                        }
+                        Err(e) => log::warn!("streaming {id} via yt-dlp failed ({e}); downloading instead"),
+                    },
+                    // yt-dlp couldn't find it at all: a full download would fail the same way.
+                    Err(e) => return Err(format!("Couldn't play this from YouTube Music. {}", ytdlp::explain(&e))),
                 }
             }
         }
@@ -266,7 +268,7 @@ fn resolve_youtube(app: &AppHandle, cache: &Path, t: &Track) -> Result<String, S
             .ok_or("Playing radio episodes needs yt-dlp. Install it, or set its location in Settings → YouTube Music.")?;
         let args = youtube::download::url_args(&settings.cookies_from_browser, &base, url);
         let handle = app.clone();
-        return match youtube::download::run_ytdlp(&exe, &args, move |p| {
+        return match youtube::download::run_ytdlp(&exe, &args, youtube::download::DOWNLOAD_STALL, move |p| {
             let _ = handle.emit("player-loading", p);
         }) {
             Ok(Some(p)) if p.is_file() => Ok(p.to_string_lossy().into()),
@@ -284,9 +286,9 @@ fn resolve_youtube(app: &AppHandle, cache: &Path, t: &Track) -> Result<String, S
     let exe = ytdlp::find_ytdlp(Some(&settings.ytdlp_path))
         .ok_or("Playing from YouTube Music needs yt-dlp. Install it, or set its location in Settings → YouTube Music.")?;
     let mut last = String::new();
-    for attempt in 0..ytdlp::FALLBACK_CLIENTS.len() {
+    for attempt in 0..ytdlp::attempts(&settings.cookies_from_browser) {
         let args = youtube::download::download_args("m4a", attempt, &settings.cookies_from_browser, &base, id);
-        match youtube::download::run_ytdlp(&exe, &args, |_| {}) {
+        match youtube::download::run_ytdlp(&exe, &args, youtube::download::DOWNLOAD_STALL, |_| {}) {
             Ok(_) => {
                 if let Some(p) = ytdlp::existing_file(&base) {
                     return Ok(p.to_string_lossy().into());
@@ -317,6 +319,28 @@ fn prune_cache(dir: &Path) {
 }
 
 type Res<T> = Result<T, String>;
+
+/// ryTunes' log: <local data>/com.ryanmah.rytunes/logs/rytunes.log.
+fn log_file_path() -> Option<PathBuf> {
+    Some(dirs::data_local_dir()?.join("com.ryanmah.rytunes").join("logs").join("rytunes.log"))
+}
+
+/// Writes log lines to the file and to stderr.
+struct Tee(std::fs::File);
+impl std::io::Write for Tee {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let _ = std::io::stderr().write_all(buf);
+        self.0.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
+#[tauri::command]
+fn log_file() -> Option<String> {
+    log_file_path().filter(|p| p.exists()).map(|p| p.to_string_lossy().into())
+}
 
 fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
@@ -1557,7 +1581,21 @@ fn cover_response(app: &AppHandle, uri_path: &str) -> Response<Vec<u8>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("rytunes=info")).init();
+    // Log to a file as well as stderr, so problems on a user's computer can be diagnosed.
+    let log_target: Box<dyn std::io::Write + Send> = match log_file_path().and_then(|p| {
+        std::fs::create_dir_all(p.parent()?).ok()?;
+        // Keep the previous run's log alongside.
+        let _ = std::fs::rename(&p, p.with_extension("old.log"));
+        std::fs::File::create(&p).ok()
+    }) {
+        Some(f) => Box::new(Tee(f)),
+        None => Box::new(std::io::stderr()),
+    };
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("rytunes=info"))
+        .format_timestamp_millis()
+        .target(env_logger::Target::Pipe(log_target))
+        .init();
+    log::info!("ryTunes {} (build {:?}) on {}", env!("CARGO_PKG_VERSION"), update::current_build(), std::env::consts::OS);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -1713,6 +1751,7 @@ pub fn run() {
             nts_shows,
             nts_show,
             nts_episodes,
+            log_file,
             import_paths,
             yt_retry,
             yt_account,

@@ -121,6 +121,7 @@ export const api = {
   ntsShows: (refresh = false) => invoke<NtsShow[]>('nts_shows', { refresh }),
   ntsShow: (alias: string) => invoke<NtsShow>('nts_show', { alias }),
   ntsEpisodes: (alias: string, offset = 0) => invoke<NtsEpisodePage>('nts_episodes', { alias, offset }),
+  logFile: () => invoke<string | null>('log_file'),
   importPaths: (paths: string[]) => invoke<number>('import_paths', { paths }),
   ytRetry: (videoIds: string[]) => invoke<number>('yt_retry', { videoIds }),
   ytAccount: () => invoke<YtAccount | null>('yt_account'),

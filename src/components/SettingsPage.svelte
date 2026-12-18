@@ -2,7 +2,7 @@
   import { FolderOpen, RefreshCw, Check, X, Download, ExternalLink, Plus, Trash2 } from 'lucide-svelte';
   import { addonIcon, addonIconUrl } from '../lib/addonIcons';
   import { ask } from '@tauri-apps/plugin-dialog';
-  import { openUrl } from '@tauri-apps/plugin-opener';
+  import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
   import { open } from '@tauri-apps/plugin-dialog';
   import { api, events, fmtBytes, type YtSettings, type YtStatus, type UpdateCheck } from '../lib/api';
   import { app } from '../lib/app.svelte';
@@ -141,9 +141,10 @@
     {#if upd?.available && upd.latest?.notes}
       <div class="notes"><div class="label">What's new in build {upd.latest.build}</div><pre>{upd.latest.notes}</pre></div>
     {/if}
-    {#if upd?.latest}
-      <button class="link" onclick={() => openUrl(upd!.latest!.page)}><ExternalLink size={12} /> See all builds on GitHub</button>
-    {/if}
+    <div class="links">
+      {#if upd?.latest}<button class="link" onclick={() => openUrl(upd!.latest!.page)}><ExternalLink size={12} /> See all builds on GitHub</button>{/if}
+      <button class="link" onclick={async () => { const f = await api.logFile(); if (f) revealItemInDir(f); else app.notify('No log file yet'); }}><FolderOpen size={12} /> Show log file</button>
+    </div>
   </section>
   <section>
     <h2>Addons</h2>
@@ -316,6 +317,7 @@
   .note.strong { color: var(--text-primary, #fff); font-size: 13px; }
   .notes { border-top: 1px solid var(--border-table-row); padding-top: 12px; margin-top: 4px; }
   .notes pre { white-space: pre-wrap; font: inherit; font-size: 12px; line-height: 1.5; color: var(--text-secondary); margin: 6px 0 0; max-height: 180px; overflow-y: auto; }
+  .links { display: flex; gap: 18px; flex-wrap: wrap; }
   .link { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-tertiary); margin-top: 10px; }
   .link:hover { color: #fff; }
   .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
