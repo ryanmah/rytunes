@@ -374,6 +374,14 @@ fn migrate(conn: &Connection) -> Result<()> {
              PRAGMA user_version = 4;",
         )?;
     }
+    if version < 5 {
+        // Playlist slots waiting for a YouTube Music download to finish.
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS playlist_pending (playlist_id INTEGER NOT NULL, position INTEGER NOT NULL, youtube_id TEXT NOT NULL);
+             CREATE INDEX IF NOT EXISTS playlist_pending_yt ON playlist_pending (youtube_id);
+             PRAGMA user_version = 5;",
+        )?;
+    }
     Ok(())
 }
 
@@ -1152,6 +1160,7 @@ impl Library {
 
     pub fn delete_playlist(&self, id: i64) -> Result<()> {
         self.conn.execute("DELETE FROM playlist_items WHERE playlist_id = ?1", [id])?;
+        self.conn.execute("DELETE FROM playlist_pending WHERE playlist_id = ?1", [id])?;
         self.conn.execute("DELETE FROM playlists WHERE id = ?1", [id])?;
         Ok(())
     }
@@ -1176,6 +1185,80 @@ impl Library {
     pub fn playlist_tracks(&self, id: i64) -> Result<Vec<Track>> {
         let ids = self.playlist_ids(id)?;
         Ok(ids.into_iter().filter_map(|t| self.track(t).ok().flatten()).collect())
+    }
+
+    /// The next free position in a playlist, counting slots still downloading.
+    pub fn playlist_next_position(&self, id: i64) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT MAX(p) FROM (SELECT MAX(position) AS p FROM playlist_items WHERE playlist_id = ?1
+                                 UNION ALL SELECT MAX(position) FROM playlist_pending WHERE playlist_id = ?1)",
+            [id],
+            |r| r.get::<_, Option<i64>>(0),
+        )?
+        .map_or(0, |p| p + 1))
+    }
+
+    pub fn insert_playlist_item(&self, id: i64, position: i64, track_id: i64) -> Result<()> {
+        self.conn.execute("INSERT INTO playlist_items (playlist_id, position, track_id) VALUES (?1, ?2, ?3)", params![id, position, track_id])?;
+        Ok(())
+    }
+
+    /// Holds a playlist slot for a song that's still downloading.
+    pub fn add_pending(&self, id: i64, position: i64, youtube_id: &str) -> Result<()> {
+        self.conn.execute("INSERT INTO playlist_pending (playlist_id, position, youtube_id) VALUES (?1, ?2, ?3)", params![id, position, youtube_id])?;
+        Ok(())
+    }
+
+    /// Puts a just-downloaded song into the playlist slots waiting for it.
+    pub fn fill_pending(&self, track: &Track) -> Result<usize> {
+        let Some(yt) = &track.youtube_id else { return Ok(0) };
+        let slots: Vec<(i64, i64)> = {
+            let mut stmt = self.conn.prepare("SELECT playlist_id, position FROM playlist_pending WHERE youtube_id = ?1")?;
+            let rows = stmt.query_map([yt], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.filter_map(|r| r.ok()).collect()
+        };
+        for (pl, pos) in &slots {
+            self.insert_playlist_item(*pl, *pos, track.id)?;
+        }
+        self.conn.execute("DELETE FROM playlist_pending WHERE youtube_id = ?1", [yt])?;
+        Ok(slots.len())
+    }
+
+    pub fn track_by_youtube_id(&self, youtube_id: &str) -> Result<Option<Track>> {
+        Ok(self.query_tracks("WHERE youtube_id = ?1 LIMIT 1", [youtube_id])?.into_iter().next())
+    }
+
+    /// A summary of the listener's taste for the assistant: library size,
+    /// most-played artists and songs, recent plays, favourites, playlists.
+    pub fn listening_profile(&self, limit: usize) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let count = |sql: &str| self.conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap_or(0);
+        let top_artists: Vec<serde_json::Value> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT MIN(album_artist), SUM(play_count), COUNT(*) FROM tracks
+                 WHERE LOWER(album_artist) NOT IN ('various artists', 'unknown artist', 'va', '')
+                 GROUP BY LOWER(album_artist) ORDER BY SUM(play_count) DESC, COUNT(*) DESC LIMIT ?1",
+            )?;
+            let rows = stmt.query_map([limit as i64], |r| Ok(json!({ "artist": r.get::<_, String>(0)?, "plays": r.get::<_, i64>(1)?, "songsInLibrary": r.get::<_, i64>(2)? })))?;
+            rows.filter_map(|r| r.ok()).collect()
+        };
+        let brief = |t: &Track| json!({ "id": t.id, "title": t.title, "artist": t.artist, "album": t.album, "year": t.year, "plays": t.play_count });
+        let most_played: Vec<_> = self.query_tracks("WHERE play_count > 0 ORDER BY play_count DESC, last_played DESC LIMIT ?1", [limit as i64])?.iter().map(brief).collect();
+        let recent: Vec<_> = self.recently_played_tracks(limit)?.iter().map(brief).collect();
+        let favourites: Vec<_> = self.query_tracks("WHERE favourite = 1 ORDER BY last_played DESC LIMIT ?1", [limit as i64])?.iter().map(brief).collect();
+        let playlists: Vec<_> = self.playlists()?.iter().map(|p| json!({ "id": p.id, "name": p.name, "tracks": p.track_count })).collect();
+        Ok(json!({
+            "library": {
+                "songs": count("SELECT COUNT(*) FROM tracks"),
+                "albums": count("SELECT COUNT(DISTINCT album_id) FROM tracks"),
+                "artists": count("SELECT COUNT(DISTINCT LOWER(album_artist)) FROM tracks"),
+            },
+            "topArtists": top_artists,
+            "mostPlayed": most_played,
+            "recentlyPlayed": recent,
+            "favourites": favourites,
+            "playlists": playlists,
+        }))
     }
 
     pub fn add_to_playlist(&self, id: i64, track_ids: &[i64]) -> Result<()> {

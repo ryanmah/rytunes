@@ -5,6 +5,7 @@
 mod addons;
 mod covers;
 mod import;
+mod mcp;
 mod library;
 mod nts;
 mod player;
@@ -82,9 +83,19 @@ impl Host for AppHost {
     }
     fn imported(&self, path: &Path) {
         let state = self.app.state::<AppState>();
-        if let Err(e) = state.library.lock().import_file(path) {
-            log::warn!("importing {}: {e:#}", path.display());
+        let lib = state.library.lock();
+        match lib.import_file(path) {
+            // Playlists the assistant made may be waiting for this song.
+            Ok(t) => {
+                if let Ok(n) = lib.fill_pending(&t) {
+                    if n > 0 {
+                        log::info!("added {} to {n} playlist(s) after downloading", t.title);
+                    }
+                }
+            }
+            Err(e) => log::warn!("importing {}: {e:#}", path.display()),
         }
+        drop(lib);
         let _ = self.app.emit("library-changed", ());
     }
     fn changed(&self, items: &[DlItem]) {
@@ -93,7 +104,7 @@ impl Host for AppHost {
 }
 
 /// A YouTube Music result as a queue entry; the player fetches it on demand.
-fn yt_queue_track(t: &YtTrack, album_artist: &str) -> Track {
+pub(crate) fn yt_queue_track(t: &YtTrack, album_artist: &str) -> Track {
     // Stable negative id so it never collides with library rows.
     let mut h: i64 = 0;
     for b in t.video_id.bytes() {
@@ -1580,6 +1591,39 @@ fn cover_response(app: &AppHandle, uri_path: &str) -> Response<Vec<u8>> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// `rytunes --mcp`: run as the MCP server Claude starts, not as the app.
+pub fn run_mcp_bridge() {
+    mcp::bridge();
+}
+
+#[tauri::command]
+async fn mcp_status(state: State<'_, AppState>) -> Res<serde_json::Value> {
+    let enabled = state.library.lock().setting(mcp::SETTING_KEY).as_deref() == Some("1");
+    Ok(serde_json::json!({
+        "enabled": enabled,
+        "running": mcp::running_port().is_some(),
+        "command": mcp::launch_command(),
+        "claudeDesktopConfig": mcp::claude_desktop_config().map(|p| p.to_string_lossy().to_string()),
+        "claudeDesktopConfigured": mcp::claude_desktop_configured(),
+    }))
+}
+
+#[tauri::command]
+async fn mcp_set_enabled(app: AppHandle, state: State<'_, AppState>, enabled: bool) -> Res<()> {
+    state.library.lock().set_setting(mcp::SETTING_KEY, if enabled { "1" } else { "0" }).map_err(err)?;
+    if enabled {
+        mcp::start(&app)?;
+    } else {
+        mcp::stop();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn mcp_add_to_claude_desktop() -> Res<String> {
+    mcp::add_to_claude_desktop().map(|p| p.to_string_lossy().to_string())
+}
+
 pub fn run() {
     // Log to a file as well as stderr, so problems on a user's computer can be diagnosed.
     let log_target: Box<dyn std::io::Write + Send> = match log_file_path().and_then(|p| {
@@ -1669,6 +1713,12 @@ pub fn run() {
             {
                 let state = app.state::<AppState>();
                 youtube::account::clean_run_copies(&data_dir);
+                // The assistant (MCP) server, if it's turned on.
+                if state.library.lock().setting(mcp::SETTING_KEY).as_deref() == Some("1") {
+                    if let Err(e) = mcp::start(app.handle()) {
+                        log::warn!("assistant server: {e}");
+                    }
+                }
                 prune_addon_audio(&cache_dir.join("youtube"));
                 yt_load_session(&state);
             }
@@ -1751,6 +1801,9 @@ pub fn run() {
             nts_shows,
             nts_show,
             nts_episodes,
+            mcp_status,
+            mcp_set_enabled,
+            mcp_add_to_claude_desktop,
             log_file,
             import_paths,
             yt_retry,

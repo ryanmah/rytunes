@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { FolderOpen, RefreshCw, Check, X, Download, ExternalLink, Plus, Trash2 } from 'lucide-svelte';
+  import { FolderOpen, RefreshCw, Check, X, Download, ExternalLink, Plus, Trash2, Sparkles, Copy } from 'lucide-svelte';
   import { addonIcon, addonIconUrl } from '../lib/addonIcons';
   import { ask } from '@tauri-apps/plugin-dialog';
   import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
@@ -33,6 +33,21 @@
     await api.ytSignOut();
     await app.checkYtAccount();
   }
+
+  // Claude assistant (MCP).
+  let mcp = $state<Awaited<ReturnType<typeof api.mcpStatus>> | null>(null);
+  const loadMcp = async () => { mcp = await api.mcpStatus(); };
+  $effect(() => { loadMcp(); });
+  async function toggleMcp(on: boolean) {
+    try { await api.mcpSetEnabled(on); } catch (e) { app.notify(String(e)); }
+    await loadMcp();
+  }
+  async function addToClaude() {
+    try { const p = await api.mcpAddToClaudeDesktop(); app.notify('Added. Quit and reopen Claude Desktop to use it.'); console.info(p); }
+    catch (e) { app.notify(String(e)); }
+    await loadMcp();
+  }
+  const claudeCode = $derived(mcp?.command ? `claude mcp add rytunes -- "${mcp.command}" --mcp` : '');
 
   // Addons.
   let addonUrl = $state('');
@@ -165,6 +180,31 @@
         </div>
       </div>
     {/each}
+    <div class="field mcp">
+      <div class="addon">
+        <span class="aicon claude"><Sparkles size={18} /></span>
+        <div>
+          <div class="label">Claude assistant <span class="ver">MCP · built in</span></div>
+          <div class="value">Ask Claude for playlists and recommendations from your listening and YouTube Music, e.g. “make a playlist of avant-garde synth music in the style of Caterina Barbieri”. Claude can read your library and listening history, search YouTube Music, and make, fill and play playlists here.</div>
+          {#if mcp?.enabled}
+            <div class="mcpsteps">
+              <div class="step">
+                {#if mcp.claudeDesktopConfigured}<span class="okline"><Check size={13} /> Added to Claude Desktop. Quit and reopen Claude Desktop if it was open, then ask away.</span>
+                {:else}<button class="pill small selected" onclick={addToClaude}>Add to Claude Desktop</button> <span class="src">adds ryTunes to {mcp.claudeDesktopConfig ?? 'its settings'}</span>{/if}
+              </div>
+              {#if claudeCode}
+                <div class="step"><span class="src">Claude Code:</span> <code>{claudeCode}</code>
+                  <button class="icon-btn" title="Copy" onclick={() => { navigator.clipboard.writeText(claudeCode); app.notify('Copied'); }}><Copy size={13} /></button></div>
+              {/if}
+              <div class="src">ryTunes opens by itself when Claude needs it. YouTube Music songs Claude picks are downloaded into your library and fill in their playlist spots as they finish.</div>
+            </div>
+          {/if}
+        </div>
+      </div>
+      <div class="row">
+        <label class="check"><input type="checkbox" checked={!!mcp?.enabled} onchange={(e) => toggleMcp((e.currentTarget as HTMLInputElement).checked)} /> On</label>
+      </div>
+    </div>
     <form class="addform" onsubmit={installAddon}>
       <input placeholder="Add an addon by its manifest address (https://…/manifest.json)" bind:value={addonUrl} />
       <button class="pill" type="submit" disabled={!addonUrl.trim() || addonBusy}><Plus size={15} /> {addonBusy ? 'Adding…' : 'Add'}</button>
@@ -309,6 +349,12 @@
   .aicon img { width: 100%; height: 100%; object-fit: cover; }
   .ver { font-size: 11px; font-weight: 500; color: var(--text-tertiary); margin-left: 6px; }
   .src { font-size: 11px; color: var(--text-tertiary); }
+  .aicon.claude { background: #d97757; color: #fff; }
+  .mcpsteps { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .step { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+  .step code { font-size: 11px; background: var(--bg-input); padding: 4px 8px; border-radius: 6px; word-break: break-all; }
+  .step .icon-btn { width: 26px; height: 26px; }
+  .okline { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }
   .addform { display: flex; gap: 8px; margin-top: 12px; }
   .addform input { flex: 1; height: 36px; border-radius: 8px; background: var(--bg-input); border: 1px solid var(--border-strong); padding: 0 10px; outline: none; font-size: 13px; color: #fff; min-width: 0; }
   .progress { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-secondary); padding-bottom: 8px; }
