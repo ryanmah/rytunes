@@ -13,6 +13,7 @@
   let filter = $state('');
   let listOpen = $state(localStorage.getItem('artists.listOpen') !== '0');
   let albums = $state<Album[]>([]);
+  let appearsOn = $state<Album[]>([]);
   let tracks = $state<Record<string, Track[]>>({});
   let right: HTMLDivElement;
 
@@ -31,11 +32,12 @@
     const n = name;
     app.version;
     right?.scrollTo(0, 0);
-    if (!n) { albums = []; tracks = {}; return; }
+    if (!n) { albums = []; appearsOn = []; tracks = {}; return; }
     api.artist(n).then(async (d) => {
       if (n !== name) return;
       albums = d.albums;
-      const all = await Promise.all(d.albums.map((a) => api.album(a.id)));
+      appearsOn = d.appearsOn;
+      const all = await Promise.all([...d.albums, ...d.appearsOn].map((a) => api.album(a.id)));
       if (n === name) tracks = Object.fromEntries(all.map((x) => [x.album.id, x.tracks]));
     });
   });
@@ -104,6 +106,22 @@
           </div>
         </section>
       {/each}
+      {#if appearsOn.length}
+        <div class="overline appears">Appears on</div>
+      {#each appearsOn as a (a.id)}
+        <section role="group" oncontextmenu={(e) => app.openMenu(e, albumMenu(a))}>
+          <button class="cover" onclick={() => app.navigate({ page: 'album', id: a.id })}><Cover albumId={a.id} /></button>
+          <div class="body">
+            <div class="ahead">
+              <button class="atitle" onclick={() => app.navigate({ page: 'album', id: a.id })}>{a.title}</button>
+              <span class="year">{a.artist}{a.year ? ` · ${a.year}` : ''}</span>
+            </div>
+            <TrackTable tracks={tracks[a.id] ?? []} header={false} columns={['index', 'title', 'heart', 'time']}
+                        onplay={(_, i) => api.playAlbum(a.id, i)} />
+          </div>
+        </section>
+      {/each}
+      {/if}
     {/if}
   </div>
 </div>
@@ -142,4 +160,5 @@
   .atitle { font-size: 20px; font-weight: 700; text-align: left; }
   .atitle:hover { text-decoration: underline; }
   .year { color: var(--text-tertiary); font-size: 13px; }
+  .appears { margin: 0 0 18px; }
 </style>

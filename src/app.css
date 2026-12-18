@@ -11,14 +11,15 @@
 
 :root {
   --bg-app: #000;
-  --bg-sidebar: #222222;
-  --bg-sidebar-active: #09090a;
-  --bg-panel: #0b0b0d;
-  --bg-card: #0e0e10;
-  --bg-input: #141417;
-  --bg-control: #1c1c20;
-  --bg-control-active: #2a2a2f;
-  --bg-row-playing: #101013;
+  /* Filled surfaces are 70% opaque so the backdrop gradient shows through. */
+  --bg-sidebar: rgba(34, 34, 34, 0.7);
+  --bg-sidebar-active: rgba(9, 9, 10, 0.7);
+  --bg-panel: rgba(11, 11, 13, 0.7);
+  --bg-card: rgba(14, 14, 16, 0.7);
+  --bg-input: rgba(20, 20, 23, 0.7);
+  --bg-control: rgba(28, 28, 32, 0.7);
+  --bg-control-active: rgba(42, 42, 47, 0.7);
+  --bg-row-playing: rgba(16, 16, 19, 0.7);
   --border-subtle: #18181b;
   --border-strong: #26262b;
   --border-table-header: #1e1e22;
@@ -29,10 +30,13 @@
   --accent: #ff3b4e;
   --accent-badge-text: #ff6b78;
   --accent-badge-bg: rgba(255, 59, 78, 0.16);
-  --badge-quality-bg: #1d1d21;
+  --badge-quality-bg: rgba(29, 29, 33, 0.7);
   --badge-quality-text: #cfcfd4;
   --track-inactive: #2a2a2f;
   --pad-x: 44px;
+  /* Menus and dialogs float over content, so they stay denser and blur what's behind. */
+  --bg-popover: rgba(28, 28, 32, 0.9);
+  --blur: blur(28px) saturate(1.4);
 
   font-family: Inter, 'Segoe UI', system-ui, sans-serif;
   font-size: 14px;

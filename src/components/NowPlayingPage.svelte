@@ -13,19 +13,24 @@
   let albumTracks = $state<Track[]>([]);
   let lyricBox = $state<HTMLDivElement>();
 
-  $effect(() => { app.tintFromAlbum(t?.albumId ?? null); });
+  // The player sends a fresh state object several times a second; key the
+  // loads on ids (primitives only change when the track does) so the details
+  // don't reload and flicker on every position update.
+  const trackId = $derived(app.current?.id ?? null);
+  const albumId = $derived(app.current?.albumId ?? null);
+  $effect(() => { app.tintFromAlbum(albumId && !albumId.includes(':') ? albumId : null); });
   $effect(() => {
-    const id = t?.id;
+    const id = trackId;
     lyrics = null; details = null;
-    if (id == null || id < 0) return; // YouTube previews aren't files yet
-    api.lyrics(id).then((l) => { if (t?.id === id) lyrics = l; }).catch(() => {});
-    api.trackDetails(id).then((d) => { if (t?.id === id) details = d; }).catch(() => {});
+    if (id == null || id < 0) return; // YouTube and radio aren't library files
+    api.lyrics(id).then((l) => { if (trackId === id) lyrics = l; }).catch(() => {});
+    api.trackDetails(id).then((d) => { if (trackId === id) details = d; }).catch(() => {});
   });
   $effect(() => {
-    const a = t?.albumId;
+    const a = albumId;
     app.version;
-    albumTracks = [];
-    if (a && !a.startsWith('yt:')) api.album(a).then((d) => (albumTracks = d.tracks)).catch(() => {});
+    if (!a || a.includes(':')) { albumTracks = []; return; }
+    api.album(a).then((d) => { if (albumId === a) albumTracks = d.tracks; }).catch(() => {});
   });
 
   // Index of the line being sung (synced lyrics only).
@@ -66,7 +71,8 @@
         {#if t.id < 0}
           <span>{t.artist}</span>
           {#if t.album}<span class="dot">·</span>
-            <button class="album" onclick={() => app.navigate({ page: 'ytAlbum', id: t.albumId.slice(3) })}>{t.album}</button>{/if}
+            {#if t.albumId.startsWith('yt:')}<button class="album" onclick={() => app.navigate({ page: 'ytAlbum', id: t.albumId.slice(3) })}>{t.album}</button>
+            {:else}<button class="album" onclick={() => app.navigate({ page: 'radio' })}>{t.album}</button>{/if}{/if}
         {:else}
           <button onclick={() => app.navigate({ page: 'artist', name: t.albumArtist })}>{t.artist}</button>
           <span class="dot">·</span>
@@ -77,7 +83,7 @@
         <dt>Format</dt><dd>{quality(t)}{details?.channels ? ` · ${details.channels === 1 ? 'mono' : details.channels === 2 ? 'stereo' : `${details.channels} ch`}` : ''}</dd>
         {#if details?.bitDepth}<dt>Bit depth</dt><dd>{details.bitDepth} bit</dd>{/if}
         {#if t.bitrate}<dt>Bitrate</dt><dd>{t.bitrate} kbps</dd>{/if}
-        {#if t.trackNo}<dt>Track</dt><dd>{t.trackNo} of {albumTracks.length || '?'}</dd>{/if}
+        {#if t.trackNo}<dt>Track</dt><dd>{t.trackNo}{albumTracks.length ? ` of ${albumTracks.length}` : ''}</dd>{/if}
         {#if t.id > 0}<dt>Plays</dt><dd>{t.playCount}</dd>{/if}
         {#if details}<dt>Size</dt><dd>{fmtBytes(details.fileSize)}</dd>{/if}
         {#if t.youtubeId}<dt>Source</dt><dd><button class="link" onclick={() => openUrl(ytWatchUrl(t.youtubeId!))}>music.youtube.com</button></dd>{/if}
@@ -107,6 +113,8 @@
             {/each}
           </div>
           <div class="source">Lyrics from {lyrics.source === 'lrc file' ? 'the .lrc file next to the track' : "the file's tags"}{lyrics.synced ? ' · click a line to jump there' : ''}</div>
+        {:else if t.format === 'Radio'}
+          <p class="none">Radio has no lyrics. The show's page has its episodes and links.</p>
         {:else if t.id < 0}
           <p class="none">Lyrics show up once the track is downloaded to your library and has an .lrc file or lyrics in its tags.</p>
         {:else}

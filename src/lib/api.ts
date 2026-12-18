@@ -47,6 +47,22 @@ export interface YtSettings {
   embedCover: boolean; saveCoverFile: boolean;
 }
 export interface YtStatus { ytdlp: string | null; version: string | null; ffmpeg: string | null; jsRuntime: string | null }
+export interface RecArtist { artist: YtArtistResult; because: string }
+export interface YtHome {
+  generatedAt: number; seeds: string[]; newFromYourArtists: YtAlbum[]; artistsForYou: RecArtist[];
+  newForYou: YtAlbum[]; newReleases: YtAlbum[];
+}
+
+// ---- Radio (NTS) ---------------------------------------------------------------
+export interface NtsSlot { title: string; start: string; end: string; showAlias: string; episodeAlias: string; image: string; genres: string[]; location: string; description: string }
+export interface NtsChannel { channel: string; streamUrl: string; now: NtsSlot; next: NtsSlot[] }
+export interface NtsMixtape { alias: string; title: string; subtitle: string; description: string; streamUrl: string; image: string }
+export interface NtsShow { alias: string; name: string; description: string; image: string; genres: string[]; location: string; frequency: string }
+export interface NtsEpisode { alias: string; showAlias: string; name: string; broadcast: string; image: string; genres: string[]; description: string; audioUrl: string | null; source: string }
+export interface NtsEpisodePage { episodes: NtsEpisode[]; total: number; offset: number }
+export interface HomeData { recentlyAdded: Album[]; recentlyPlayed: Album[]; recentTracks: Track[] }
+export interface LibrarySearch { albums: Album[]; artists: ArtistSummary[]; tracks: Track[] }
+
 export const joinArtists = (a: YtArtist[]) => a.map((x) => x.name).join(', ');
 export const ytWatchUrl = (videoId: string) => `https://music.youtube.com/watch?v=${videoId}`;
 export const ytBrowseUrl = (id: string) => `https://music.youtube.com/${id.startsWith('MPRE') ? 'browse' : 'channel'}/${id}`;
@@ -62,7 +78,17 @@ export const api = {
   playAlbum: (id: string, start?: number, shuffle?: boolean) => invoke<void>('play_album', { id, start, shuffle }),
   allTracks: () => invoke<Track[]>('all_tracks'),
   artists: () => invoke<ArtistSummary[]>('artists'),
-  artist: (name: string) => invoke<{ artist: ArtistSummary; albums: Album[]; topTracks: Track[] }>('artist', { name }),
+  artist: (name: string) => invoke<{ artist: ArtistSummary; albums: Album[]; appearsOn: Album[]; topTracks: Track[] }>('artist', { name }),
+  home: () => invoke<HomeData>('home'),
+  searchLibrary: (query: string) => invoke<LibrarySearch>('search_library', { query }),
+  ytHome: (refresh = false) => invoke<YtHome>('yt_home', { refresh }),
+  ntsLive: () => invoke<NtsChannel[]>('nts_live'),
+  ntsMixtapes: () => invoke<NtsMixtape[]>('nts_mixtapes'),
+  ntsShows: (refresh = false) => invoke<NtsShow[]>('nts_shows', { refresh }),
+  ntsShow: (alias: string) => invoke<NtsShow>('nts_show', { alias }),
+  ntsEpisodes: (alias: string, offset = 0) => invoke<NtsEpisodePage>('nts_episodes', { alias, offset }),
+  radioPlayStream: (url: string, title: string, subtitle: string, image: string) => invoke<void>('radio_play_stream', { url, title, subtitle, image }),
+  radioPlayEpisodes: (episodes: NtsEpisode[], start: number, showName: string) => invoke<void>('radio_play_episodes', { episodes, start, showName }),
   smart: (kind: SmartKind) => invoke<Track[]>('smart_playlist', { kind }),
   setFavourite: (id: number, on: boolean) => invoke<void>('set_favourite', { id, on }),
   lyrics: (id: number) => invoke<Lyrics | null>('lyrics', { id }),
@@ -109,6 +135,7 @@ export const events = {
   scanProgress: (f: (p: { done: number; total: number }) => void) => listen<{ done: number; total: number }>('scan-progress', (e) => f(e.payload)),
   trackPlayed: (f: (id: number) => void) => listen<number>('track-played', (e) => f(e.payload)),
   ytDownloads: (f: (items: DlItem[]) => void) => listen<DlItem[]>('yt-downloads', (e) => f(e.payload)),
+  playerLoading: (f: (percent: number) => void) => listen<number>('player-loading', (e) => f(e.payload)),
   libraryChanged: (f: () => void) => listen('library-changed', () => f()),
   scanDone: (f: (p: { report: ScanReport | null; error: string | null }) => void) => listen<{ report: ScanReport | null; error: string | null }>('scan-done', (e) => f(e.payload)),
 };
@@ -131,6 +158,7 @@ export function fmtLong(ms: number): string {
 
 export function quality(t: Pick<Track, 'format' | 'sampleRate'>): string {
   if (t.format === 'YouTube') return 'YouTube Music';
+  if (t.format === 'Radio') return 'NTS Radio';
   const sr = t.sampleRate ? ` · ${(t.sampleRate / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} kHz` : '';
   return `${t.format}${sr}`;
 }

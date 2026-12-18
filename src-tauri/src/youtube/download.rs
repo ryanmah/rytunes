@@ -309,6 +309,23 @@ pub fn download_args(format: &str, attempt: usize, cookies: &str, base: &Path, v
     a
 }
 
+/// Args for any page yt-dlp understands (SoundCloud, Mixcloud…). Prefers
+/// formats the player can decode (MP3/AAC) over Opus.
+pub fn url_args(cookies: &str, base: &Path, url: &str) -> Vec<String> {
+    let mut a = ytdlp::common_args(cookies);
+    a.extend(["-f", "bestaudio[ext=mp3]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[acodec=mp3]/bestaudio/best"].map(String::from));
+    if ytdlp::find("ffmpeg").is_some() {
+        // If only Opus is offered, convert it to something we can play.
+        a.extend(["-x", "--audio-format", "mp3"].map(String::from));
+    }
+    a.extend(["--no-mtime", "--no-part", "--newline", "--progress"].map(String::from));
+    a.extend(["--progress-template".into(), "download:RYTUNES_PROGRESS %(progress._percent_str)s".into()]);
+    a.extend(["--print".into(), "after_move:RYTUNES_FILE %(filepath)s".into()]);
+    a.extend(["-o".into(), format!("{}.%(ext)s", base.to_string_lossy())]);
+    a.push(url.to_string());
+    a
+}
+
 /// Runs yt-dlp, reporting progress; Ok(final path if printed) or Err(error lines).
 pub fn run_ytdlp(exe: &Path, args: &[String], mut progress: impl FnMut(u8)) -> std::result::Result<Option<PathBuf>, String> {
     let mut child = ytdlp::command(exe)

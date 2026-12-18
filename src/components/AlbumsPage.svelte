@@ -23,8 +23,6 @@
 
   const shown = $derived.by(() => {
     let list = app.albums.slice();
-    const q = app.search.trim().toLowerCase();
-    if (q) list = list.filter((a) => a.title.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q));
     if (filter === 'lossless') list = list.filter((a) => a.lossless);
     if (filter === 'youtube') list = list.filter((a) => a.fromYoutube);
     if (filter === 'recent') {
@@ -104,8 +102,6 @@
       {:else if filter === 'youtube'}
         <p>Albums you download from YouTube Music show up here.</p>
         <button class="pill" onclick={() => app.navigate({ page: 'yt' })}>Go to YouTube Music</button>
-      {:else if app.search}
-        <p>No albums match “{app.search}”.</p>
       {:else}
         <p>No albums found in {app.info?.folder}.</p>
       {/if}
@@ -146,7 +142,7 @@
   .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .sort { position: relative; }
   .menu {
-    position: absolute; right: 0; top: 40px; z-index: 20; background: var(--bg-control); border: 1px solid var(--border-strong);
+    position: absolute; right: 0; top: 40px; z-index: 20; background: var(--bg-popover); backdrop-filter: var(--blur); border: 1px solid var(--border-strong);
     border-radius: 10px; padding: 6px; min-width: 180px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
   }
   .menu button { display: block; width: 100%; text-align: left; padding: 8px 10px; border-radius: 6px; font-size: 13px; color: var(--text-secondary); }

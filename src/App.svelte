@@ -21,6 +21,10 @@
   import YtAlbumPage from './components/YtAlbumPage.svelte';
   import YtArtistPage from './components/YtArtistPage.svelte';
   import Placeholder from './components/Placeholder.svelte';
+  import HomePage from './components/HomePage.svelte';
+  import SearchPage from './components/SearchPage.svelte';
+  import RadioPage from './components/RadioPage.svelte';
+  import NtsShowPage from './components/NtsShowPage.svelte';
 
   let content = $state<HTMLElement>();
   onMount(() => { app.init(); });
@@ -51,13 +55,21 @@
                onmouseup={(e) => { if (e.button === 3) app.back(); if (e.button === 4) app.forward(); }} />
 
 <div class="shell" style:--bd1={app.backdrop.primary} style:--bd2={app.backdrop.secondary}>
+  <div class="backdrop"></div>
   <div class="main">
     <Sidebar />
     <div class="content-col">
-      <div class="backdrop"></div>
       <TopBar />
       <main bind:this={content} class:fill={app.route.page === 'artists'}>
-        {#if app.route.page === 'albums'}
+        {#if app.route.page === 'home'}
+          <HomePage />
+        {:else if app.route.page === 'search'}
+          <SearchPage q={app.route.q} />
+        {:else if app.route.page === 'radio'}
+          <RadioPage />
+        {:else if app.route.page === 'ntsShow'}
+          {#key app.route.alias}<NtsShowPage alias={app.route.alias} />{/key}
+        {:else if app.route.page === 'albums'}
           <AlbumsPage />
         {:else if app.route.page === 'album'}
           {#key app.route.id}<AlbumPage id={app.route.id} />{/key}
@@ -94,16 +106,19 @@
 <Overlays />
 
 <style>
-  .shell { height: 100vh; display: flex; flex-direction: column; transition: --bd1 0.8s ease, --bd2 0.8s ease; }
+  .shell { height: 100vh; display: flex; flex-direction: column; transition: --bd1 0.8s ease, --bd2 0.8s ease; position: relative; isolation: isolate; }
   .main { flex: 1; display: flex; min-height: 0; }
-  .content-col { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; isolation: isolate; }
-  /* Warm by default; tinted from the album cover on album, artist and now-playing pages. */
+  .content-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  /* Behind the whole window, so the 70%-opaque sidebar, panels and player bar
+     show it. Warm by default; tinted from the album cover on album, artist,
+     home and now-playing pages. */
   .backdrop {
-    position: absolute; inset: 0; z-index: -1; pointer-events: none;
-    background:
-      radial-gradient(90% 60% at 10% -10%, color-mix(in srgb, var(--bd1) 62%, transparent), transparent 70%),
-      radial-gradient(80% 55% at 95% -5%, color-mix(in srgb, var(--bd2) 55%, transparent), transparent 70%),
-      linear-gradient(180deg, transparent 0, #000 520px);
+    position: absolute; inset: 0; z-index: -1; pointer-events: none; background-color: #000;
+    background-image:
+      radial-gradient(70% 55% at 0% -5%, color-mix(in srgb, var(--bd1) 70%, transparent), transparent 70%),
+      radial-gradient(70% 50% at 100% -5%, color-mix(in srgb, var(--bd2) 60%, transparent), transparent 70%),
+      radial-gradient(60% 40% at 15% 108%, color-mix(in srgb, var(--bd2) 38%, transparent), transparent 70%),
+      radial-gradient(50% 35% at 90% 110%, color-mix(in srgb, var(--bd1) 30%, transparent), transparent 70%);
   }
   main { flex: 1; overflow-y: auto; min-height: 0; }
   main.fill { overflow: hidden; }

@@ -3,6 +3,10 @@
 import { api, events, type Album, type DlItem, type LibraryInfo, type PlayerState, type Playlist, type SmartKind, type Track, type YtSearch } from './api';
 
 export type Route =
+  | { page: 'home' }
+  | { page: 'search'; q: string }
+  | { page: 'radio' }
+  | { page: 'ntsShow'; alias: string }
   | { page: 'albums' }
   | { page: 'album'; id: string }
   | { page: 'tracks' }
@@ -31,7 +35,7 @@ export type MenuItem =
 const WARM = { primary: '#c25a1e', secondary: '#7a1e3a' };
 
 class AppStore {
-  route = $state<Route>({ page: 'albums' });
+  route = $state<Route>({ page: 'home' });
   history: Route[] = [];
   future: Route[] = [];
   canBack = $state(false);
@@ -64,6 +68,17 @@ class AppStore {
     localStorage.setItem('yt.showDownloads', this.showDownloads ? '1' : '0');
   }
   queueOpen = $state(false);
+  /** Download progress while an NTS episode is being fetched before it plays. */
+  loadingPercent = $state<number | null>(null);
+  /** Pinned NTS shows (shortcuts at the top of Radio). */
+  pinnedShows = $state<{ alias: string; name: string; image: string }[]>(JSON.parse(localStorage.getItem('nts.pinned') ?? '[]'));
+  isPinned(alias: string) { return this.pinnedShows.some((p) => p.alias === alias); }
+  togglePin(show: { alias: string; name: string; image: string }) {
+    this.pinnedShows = this.isPinned(show.alias)
+      ? this.pinnedShows.filter((p) => p.alias !== show.alias)
+      : [...this.pinnedShows, { alias: show.alias, name: show.name, image: show.image }];
+    localStorage.setItem('nts.pinned', JSON.stringify(this.pinnedShows));
+  }
   sidebarCollapsed = $state(localStorage.getItem('sidebarCollapsed') === '1');
 
   /** Favourite changes made this session, layered over the values tracks were loaded with. */
@@ -161,7 +176,11 @@ class AppStore {
   }
 
   async init() {
-    await events.playerState((s) => (this.player = s));
+    await events.playerState((s) => {
+      if (!s.loading) this.loadingPercent = null;
+      this.player = s;
+    });
+    await events.playerLoading((p) => (this.loadingPercent = p));
     await events.trackPlayed(() => this.version++);
     await events.ytDownloads((items) => (this.downloads = items));
     await events.libraryChanged(() => this.refreshSoon());

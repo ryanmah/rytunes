@@ -4,6 +4,7 @@
 
 mod covers;
 mod library;
+mod nts;
 mod player;
 mod youtube;
 
@@ -29,6 +30,7 @@ const FOLDER_KEY: &str = "library_folder";
 const YT_KEY: &str = "youtube";
 
 struct AppState {
+    nts: nts::Client,
     db_path: PathBuf,
     library: Mutex<Library>,
     covers: CoverCache,
@@ -106,8 +108,33 @@ fn yt_queue_track(t: &YtTrack, album_artist: &str) -> Track {
     }
 }
 
-/// Fetches a YouTube track into the playback cache (or finds it there).
+/// Fetches a YouTube track (or, for `ytdl:<url>`, any page yt-dlp can read,
+/// like an NTS episode on SoundCloud) into the playback cache.
 fn resolve_youtube(app: &AppHandle, cache: &Path, t: &Track) -> Result<String, String> {
+    if let Some(url) = t.path.strip_prefix("ytdl:") {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in url.bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        let base = cache.join(format!("ep-{h:016x}"));
+        if let Some(p) = ytdlp::existing_file(&base) {
+            return Ok(p.to_string_lossy().into());
+        }
+        let _ = std::fs::create_dir_all(cache);
+        let settings = app.state::<AppState>().yt_settings();
+        let exe = ytdlp::find_ytdlp(Some(&settings.ytdlp_path))
+            .ok_or("Playing radio episodes needs yt-dlp. Install it, or set its location in Settings → YouTube Music.")?;
+        let args = youtube::download::url_args(&settings.cookies_from_browser, &base, url);
+        let handle = app.clone();
+        return match youtube::download::run_ytdlp(&exe, &args, move |p| {
+            let _ = handle.emit("player-loading", p);
+        }) {
+            Ok(Some(p)) if p.is_file() => Ok(p.to_string_lossy().into()),
+            Ok(_) => ytdlp::existing_file(&base).map(|p| p.to_string_lossy().into()).ok_or("yt-dlp finished, but the file wasn't found.".into()),
+            Err(e) => Err(ytdlp::explain(&e)),
+        };
+    }
     let id = t.path.trim_start_matches("ytmusic:");
     let base = cache.join(id);
     if let Some(p) = ytdlp::existing_file(&base) {
@@ -285,6 +312,7 @@ fn play_album(state: State<AppState>, id: String, start: Option<usize>, shuffle:
 struct ArtistDetail {
     artist: ArtistSummary,
     albums: Vec<Album>,
+    appears_on: Vec<Album>,
     top_tracks: Vec<Track>,
 }
 
@@ -301,12 +329,57 @@ fn artists(state: State<AppState>) -> Res<Vec<ArtistSummary>> {
 #[tauri::command]
 fn artist(state: State<AppState>, name: String) -> Res<ArtistDetail> {
     let lib = state.library.lock();
-    let artist = lib.artists().map_err(err)?.into_iter().find(|a| a.name == name).ok_or("Artist not found")?;
-    Ok(ArtistDetail {
-        albums: lib.artist_albums(&name).map_err(err)?,
-        top_tracks: lib.artist_top_tracks(&name, 5).map_err(err)?,
-        artist,
+    let (albums, appears_on) = lib.artist_albums(&name).map_err(err)?;
+    let mut artist = lib
+        .artists()
+        .map_err(err)?
+        .into_iter()
+        .find(|a| a.name.eq_ignore_ascii_case(&name))
+        // Someone who only appears on others' albums still gets a page.
+        .unwrap_or(ArtistSummary {
+            name: name.clone(),
+            album_count: 0,
+            track_count: 0,
+            duration_ms: 0,
+            cover_album_id: appears_on.first().map(|a| a.id.clone()).unwrap_or_default(),
+        });
+    if albums.is_empty() && appears_on.is_empty() {
+        return Err("Artist not found".into());
+    }
+    artist.album_count = albums.len() as u32;
+    Ok(ArtistDetail { top_tracks: lib.artist_top_tracks(&name, 10).map_err(err)?, albums, appears_on, artist })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HomeData {
+    recently_added: Vec<Album>,
+    recently_played: Vec<Album>,
+    recent_tracks: Vec<Track>,
+}
+
+#[tauri::command]
+fn home(state: State<AppState>) -> Res<HomeData> {
+    let lib = state.library.lock();
+    Ok(HomeData {
+        recently_added: lib.recently_added_albums(18).map_err(err)?,
+        recently_played: lib.recently_played_albums(12).map_err(err)?,
+        recent_tracks: lib.recently_played_tracks(20).map_err(err)?,
     })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LibrarySearch {
+    albums: Vec<Album>,
+    artists: Vec<ArtistSummary>,
+    tracks: Vec<Track>,
+}
+
+#[tauri::command]
+fn search_library(state: State<AppState>, query: String) -> Res<LibrarySearch> {
+    let (albums, artists, tracks) = state.library.lock().search(&query, 8).map_err(err)?;
+    Ok(LibrarySearch { albums, artists, tracks })
 }
 
 #[tauri::command]
@@ -421,6 +494,29 @@ async fn yt_search(state: State<'_, AppState>, query: String) -> Res<SearchResul
     state.yt.search(&query).await.map_err(|e| format!("{e:#}"))
 }
 
+/// The YouTube Music landing page, from today's cache unless `refresh`.
+#[tauri::command]
+async fn yt_home(app: AppHandle, state: State<'_, AppState>, refresh: bool) -> Res<youtube::recommend::YtHome> {
+    let file = app.path().app_cache_dir().map_err(err)?.join("yt-home.json");
+    if !refresh {
+        if let Some(h) = youtube::recommend::read_cache(&file) {
+            return Ok(h);
+        }
+    }
+    let (top, known) = {
+        let lib = state.library.lock();
+        let top = lib.top_artists(20).map_err(err)?;
+        let known: std::collections::HashSet<String> = lib.artists().map_err(err)?.into_iter().map(|a| a.name.to_lowercase()).collect();
+        (top, known)
+    };
+    let home = youtube::recommend::build(&state.yt, &top, &known).await.map_err(|e| format!("{e:#}"))?;
+    if let Some(d) = file.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = std::fs::write(&file, serde_json::to_vec(&home).map_err(err)?);
+    Ok(home)
+}
+
 #[tauri::command]
 async fn yt_album(state: State<'_, AppState>, browse_id: String) -> Res<YtAlbum> {
     state.yt.album(&browse_id).await.map_err(|e| format!("{e:#}"))
@@ -495,6 +591,91 @@ async fn yt_status(state: State<'_, AppState>) -> Res<YtStatus> {
         ffmpeg: ytdlp::find("ffmpeg").map(|p| p.to_string_lossy().into()),
         js_runtime: ytdlp::find_js_runtime().map(|(n, _)| n),
     })
+}
+
+// ---- Radio (NTS) ---------------------------------------------------------
+
+#[tauri::command]
+async fn nts_live(state: State<'_, AppState>) -> Res<Vec<nts::Channel>> {
+    state.nts.live().await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn nts_mixtapes(state: State<'_, AppState>) -> Res<Vec<nts::Mixtape>> {
+    state.nts.mixtapes().await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn nts_shows(state: State<'_, AppState>, refresh: bool) -> Res<Vec<nts::Show>> {
+    state.nts.all_shows(refresh).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn nts_show(state: State<'_, AppState>, alias: String) -> Res<nts::Show> {
+    state.nts.show(&alias).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn nts_episodes(state: State<'_, AppState>, alias: String, offset: u64) -> Res<nts::EpisodePage> {
+    state.nts.episodes(&alias, offset).await.map_err(|e| format!("{e:#}"))
+}
+
+/// A radio item as a queue entry. Live streams use `stream:`, archived
+/// episodes `ytdl:` (fetched by yt-dlp when they play).
+fn radio_track(path: String, title: &str, subtitle: &str, image: &str, key: &str) -> Track {
+    let mut h: i64 = 7;
+    for b in key.bytes() {
+        h = h.wrapping_mul(31).wrapping_add(b as i64);
+    }
+    Track {
+        id: -(h.abs().max(1)),
+        path,
+        title: title.to_string(),
+        artist: subtitle.to_string(),
+        album: "NTS Radio".into(),
+        album_artist: "NTS".into(),
+        year: None,
+        track_no: None,
+        disc_no: None,
+        duration_ms: 0,
+        format: "Radio".into(),
+        sample_rate: None,
+        bitrate: None,
+        added_at: 0,
+        album_id: format!("nts:{key}"),
+        play_count: 0,
+        last_played: None,
+        favourite: false,
+        youtube_id: None,
+        art_url: (!image.is_empty()).then(|| image.to_string()),
+    }
+}
+
+#[tauri::command]
+fn radio_play_stream(state: State<AppState>, url: String, title: String, subtitle: String, image: String) {
+    let t = radio_track(format!("stream:{url}"), &title, &subtitle, &image, &url);
+    state.player.send(Command::Load { queue: vec![t], start: 0 });
+}
+
+/// Plays archived episodes in order, starting at `start`.
+#[tauri::command]
+fn radio_play_episodes(state: State<AppState>, episodes: Vec<nts::Episode>, start: usize, show_name: String) -> Res<()> {
+    let playable: Vec<&nts::Episode> = episodes.iter().filter(|e| e.audio_url.is_some()).collect();
+    let target = episodes.get(start).map(|e| e.alias.clone());
+    let queue: Vec<Track> = playable
+        .iter()
+        .map(|e| {
+            let date = e.broadcast.get(..10).unwrap_or_default();
+            let sub = if date.is_empty() { show_name.clone() } else { format!("{show_name} · {date}") };
+            radio_track(format!("ytdl:{}", e.audio_url.clone().unwrap()), &e.name, &sub, &e.image, &e.alias)
+        })
+        .collect();
+    if queue.is_empty() {
+        return Err("NTS has no audio for these episodes.".into());
+    }
+    let start = target.and_then(|a| playable.iter().position(|e| e.alias == a)).unwrap_or(0);
+    state.player.send(Command::Load { queue, start });
+    Ok(())
 }
 
 /// Plays YouTube Music results; each track is fetched when its turn comes.
@@ -630,6 +811,7 @@ pub fn run() {
                 player,
                 scanning: Arc::new(AtomicBool::new(false)),
                 yt: YtClient::new(),
+                nts: nts::Client::new(cache_dir.clone()),
                 downloader: Downloader::new(Arc::new(AppHost { app: app.handle().clone() })),
             });
 
@@ -653,6 +835,8 @@ pub fn run() {
             artists,
             artist,
             smart_playlist,
+            home,
+            search_library,
             set_favourite,
             lyrics,
             track_details,
@@ -669,6 +853,14 @@ pub fn run() {
             move_in_queue,
             clear_queue,
             yt_search,
+            yt_home,
+            nts_live,
+            nts_mixtapes,
+            nts_shows,
+            nts_show,
+            nts_episodes,
+            radio_play_stream,
+            radio_play_episodes,
             yt_album,
             yt_artist,
             yt_download,

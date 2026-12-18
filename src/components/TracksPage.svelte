@@ -8,11 +8,7 @@
   $effect(() => { app.resetTint(); });
   $effect(() => { app.version; api.allTracks().then((t) => (tracks = t)); });
 
-  const shown = $derived.by(() => {
-    const q = app.search.trim().toLowerCase();
-    if (!q) return tracks;
-    return tracks.filter((t) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q) || t.album.toLowerCase().includes(q));
-  });
+  const shown = $derived(tracks);
   const total = $derived(shown.reduce((n, t) => n + t.durationMs, 0));
   const ids = $derived(shown.map((t) => t.id));
 </script>
@@ -22,7 +18,7 @@
     <div>
       <div class="overline">My collection</div>
       <h1>Tracks</h1>
-      <div class="count">{shown.length} tracks · {fmtLong(total)}{app.search ? ` matching “${app.search}”` : ''}</div>
+      <div class="count">{shown.length} tracks · {fmtLong(total)}</div>
     </div>
     <div class="buttons">
       <button class="pill selected" disabled={!shown.length} onclick={() => api.playTracks(ids)}><Play size={14} fill="#000" /> Play</button>

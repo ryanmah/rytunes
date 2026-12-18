@@ -106,9 +106,41 @@ impl Client {
         Ok(album)
     }
 
+    /// An artist page with the whole discography: the page's carousels only
+    /// show the latest ten or so, so the "More" lists are fetched too.
     pub async fn artist(&self, browse_id: &str) -> Result<YtArtistPage> {
         let v = self.post("browse", json!({ "browseId": browse_id })).await?;
-        Ok(parser::parse_artist_page(&v))
+        let mut page = parser::parse_artist_page(&v);
+        let more = std::mem::take(&mut page.more);
+        let lists = futures::future::join_all(more.iter().map(|(id, params)| {
+            let mut body = json!({ "browseId": id });
+            if !params.is_empty() {
+                body["params"] = json!(params);
+            }
+            self.post("browse", body)
+        }))
+        .await;
+        for v in lists.into_iter().flatten() {
+            for a in parser::parse_album_cards(&v, &page.name) {
+                if !page.albums.iter().any(|x| x.browse_id == a.browse_id) {
+                    page.albums.push(a);
+                }
+            }
+        }
+        Ok(page)
+    }
+
+    /// Best matching artist for a name (exact name first).
+    pub async fn find_artist(&self, name: &str) -> Result<Option<YtArtistResult>> {
+        let v = self.search_filtered(name, SearchFilter::Artists).await?;
+        let found = parser::parse_search_artists(&v);
+        Ok(found.iter().find(|a| a.name.eq_ignore_ascii_case(name)).cloned().or_else(|| found.into_iter().next()))
+    }
+
+    /// YouTube Music's New releases page (albums and singles).
+    pub async fn new_releases(&self) -> Result<Vec<YtAlbum>> {
+        let v = self.post("browse", json!({ "browseId": "FEmusic_new_releases_albums" })).await?;
+        Ok(parser::parse_album_cards(&v, ""))
     }
 }
 
@@ -128,6 +160,8 @@ fn fixture(endpoint: &str, body: &Value) -> Option<Value> {
             _ => "songs",
         },
         _ if body["browseId"].as_str()?.starts_with("MPRE") => "album",
+        _ if body["browseId"].as_str()? == "FEmusic_new_releases_albums" => "artist",
+        _ if body["browseId"].as_str()?.starts_with("MPAD") => return Some(json!({})),
         _ => "artist",
     };
     all.get(key).cloned()

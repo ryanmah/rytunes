@@ -32,7 +32,7 @@
 
 <style>
   .scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.62); z-index: 200; display: flex; align-items: center; justify-content: center; }
-  .dialog { width: 400px; background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 14px; padding: 24px; }
+  .dialog { width: 400px; background: var(--bg-popover); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); border: 1px solid var(--border-strong); border-radius: 14px; padding: 24px; }
   h2 { margin: 0 0 16px; font-size: 20px; font-weight: 700; }
   input {
     width: 100%; height: 40px; border-radius: 8px; background: var(--bg-input); border: 1px solid var(--border-strong);

@@ -25,7 +25,7 @@
       </button>
       <div class="text">
         <button class="title" onclick={() => app.navigate({ page: 'nowPlaying' })} title="Now playing">{t.title}</button>
-        <button class="artist" onclick={() => t.id < 0 ? app.navigate({ page: 'yt', q: t.artist, tab: 'artists' }) : app.navigate({ page: 'artist', name: t.albumArtist })}>{t.artist}</button>
+        <button class="artist" onclick={() => t.format === 'Radio' ? app.navigate({ page: 'radio' }) : t.id < 0 ? app.navigate({ page: 'yt', q: t.artist, tab: 'artists' }) : app.navigate({ page: 'artist', name: t.albumArtist })}>{t.artist}</button>
         <span class="badge">{quality(t)}</span>
       </div>
       {@const fav = app.isFav(t)}
@@ -53,9 +53,14 @@
       <span class="time tabular">{fmtTime(seekPreview ?? p.positionMs)}</span>
       <Slider value={p.positionMs} max={t ? p.durationMs : 0} label="Seek"
               ondrag={(v) => (seekPreview = v)} onchange={(v) => api.seek(v)} />
-      <span class="time tabular">{fmtTime(t ? p.durationMs : 0)}</span>
+      {#if t?.path.startsWith('stream:')}<span class="time live">LIVE</span>
+      {:else}<span class="time tabular">{fmtTime(t ? p.durationMs : 0)}</span>{/if}
     </div>
-    {#if p.loading}<div class="status">Getting “{t?.title}” from YouTube Music…</div>
+    {#if p.loading}<div class="status">
+      {#if t?.path.startsWith('stream:')}Tuning in to {t.artist}…
+      {:else if t?.path.startsWith('ytdl:')}Getting the episode from NTS's archive…{app.loadingPercent != null ? ` ${app.loadingPercent}%` : ''}
+      {:else}Getting “{t?.title}” from YouTube Music…{/if}
+    </div>
     {:else if p.error}<div class="error" title={p.error}>{p.error.split('\n')[0]}</div>{/if}
   </div>
 
@@ -94,6 +99,7 @@
   }
   .playbtn:hover:not(:disabled) { transform: scale(1.04); }
   .seek { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 620px; }
+  .time.live { color: var(--accent-badge-text); font-weight: 700; letter-spacing: 1px; }
   .time { font-size: 11px; color: var(--text-secondary); width: 40px; text-align: center; }
   .status { position: absolute; bottom: -14px; font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
   .error {

@@ -59,7 +59,7 @@
 <style>
   .menu {
     position: fixed; z-index: 100; min-width: 210px; padding: 6px;
-    background: var(--bg-control); border: 1px solid var(--border-strong); border-radius: 10px;
+    background: var(--bg-popover); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); border: 1px solid var(--border-strong); border-radius: 10px;
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
   }
   .menu.sub { position: absolute; left: 100%; top: -6px; margin-left: 4px; max-height: 60vh; overflow-y: auto; }

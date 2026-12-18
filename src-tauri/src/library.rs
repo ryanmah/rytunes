@@ -141,6 +141,24 @@ fn format_name(ft: &FileType, path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_uppercase()).unwrap_or_default()
 }
 
+/// Whether an artist credit ("A feat. B", "A, B & C") includes `name`
+/// (case-insensitive). The whole credit always counts, so "Harbor & Ash" matches itself.
+pub fn credits(credit: &str, name: &str) -> bool {
+    let c = credit.trim().to_lowercase();
+    let n = name.trim().to_lowercase();
+    if n.is_empty() {
+        return false;
+    }
+    if c == n {
+        return true;
+    }
+    let mut parts = vec![c.clone()];
+    for sep in [" featuring ", " feat. ", " feat ", " ft. ", " ft ", " with ", " vs. ", " x ", ", ", " & ", " + ", " / ", "; "] {
+        parts = parts.iter().flat_map(|p| p.split(sep).map(|x| x.trim().to_string()).collect::<Vec<_>>()).collect();
+    }
+    parts.iter().any(|p| p.trim_matches(|ch: char| ch == '(' || ch == ')') == n)
+}
+
 /// The video id in a YouTube watch URL ("…watch?v=ID…").
 pub fn youtube_id_from(text: &str) -> Option<String> {
     let i = text.find("youtube.com/watch?v=")? + "youtube.com/watch?v=".len();
@@ -646,12 +664,13 @@ impl Library {
         self.query_tracks(&format!("ORDER BY {TRACK_ORDER}"), [])
     }
 
+    /// Album artists, grouped case-insensitively ("2Pac" and "2PAC" are one).
     pub fn artists(&self) -> Result<Vec<ArtistSummary>> {
         let mut stmt = self.conn.prepare(
-            "SELECT album_artist, COUNT(DISTINCT album_id), COUNT(*), SUM(duration_ms),
-                    (SELECT t2.album_id FROM tracks t2 WHERE t2.album_artist = t.album_artist
+            "SELECT MIN(album_artist), COUNT(DISTINCT album_id), COUNT(*), SUM(duration_ms),
+                    (SELECT t2.album_id FROM tracks t2 WHERE LOWER(t2.album_artist) = LOWER(t.album_artist)
                        ORDER BY COALESCE(t2.year, 9999), t2.album LIMIT 1)
-             FROM tracks t GROUP BY album_artist ORDER BY LOWER(album_artist)",
+             FROM tracks t GROUP BY LOWER(album_artist) ORDER BY LOWER(album_artist)",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok(ArtistSummary {
@@ -665,24 +684,109 @@ impl Library {
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
-    pub fn artist_albums(&self, name: &str) -> Result<Vec<Album>> {
-        let ids: HashSet<String> = {
-            let mut stmt = self.conn.prepare("SELECT DISTINCT album_id FROM tracks WHERE album_artist = ?1")?;
-            let rows = stmt.query_map([name], |r| r.get::<_, String>(0))?;
-            rows.filter_map(|r| r.ok()).collect()
-        };
-        let mut albums: Vec<Album> = self.albums()?.into_iter().filter(|a| ids.contains(&a.id)).collect();
-        albums.sort_by(|a, b| a.year.unwrap_or(9999).cmp(&b.year.unwrap_or(9999)).then(a.title.cmp(&b.title)));
-        Ok(albums)
+    /// The artist's own albums (they're the album artist) and the albums they
+    /// appear on (credited on some tracks, e.g. "X feat. Name").
+    pub fn artist_albums(&self, name: &str) -> Result<(Vec<Album>, Vec<Album>)> {
+        let mut own = HashSet::new();
+        let mut appears = HashSet::new();
+        {
+            let mut stmt = self.conn.prepare("SELECT album_id, album_artist, artist FROM tracks")?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+            for (id, album_artist, artist) in rows.filter_map(|r| r.ok()) {
+                if credits(&album_artist, name) {
+                    own.insert(id);
+                } else if credits(&artist, name) {
+                    appears.insert(id);
+                }
+            }
+        }
+        let by_year = |a: &Album, b: &Album| a.year.unwrap_or(9999).cmp(&b.year.unwrap_or(9999)).then(a.title.cmp(&b.title));
+        let all = self.albums()?;
+        let mut mine: Vec<Album> = all.iter().filter(|a| own.contains(&a.id)).cloned().collect();
+        let mut other: Vec<Album> = all.into_iter().filter(|a| appears.contains(&a.id) && !own.contains(&a.id)).collect();
+        mine.sort_by(by_year);
+        other.sort_by(by_year);
+        Ok((mine, other))
     }
 
-    /// The artist's most played tracks, falling back to album order.
-    pub fn artist_top_tracks(&self, name: &str, limit: u32) -> Result<Vec<Track>> {
-        self.query_tracks(
-            "WHERE album_artist = ?1 ORDER BY play_count DESC, favourite DESC, COALESCE(year, 9999),
-                   album_id, COALESCE(disc_no, 1), COALESCE(track_no, 0) LIMIT ?2",
-            params![name, limit],
-        )
+    /// The artist's most played tracks (as album artist or credited artist), falling back to album order.
+    pub fn artist_top_tracks(&self, name: &str, limit: usize) -> Result<Vec<Track>> {
+        let mut t: Vec<Track> = self
+            .query_tracks(
+                "ORDER BY play_count DESC, favourite DESC, COALESCE(year, 9999), album_id, COALESCE(disc_no, 1), COALESCE(track_no, 0)",
+                [],
+            )?
+            .into_iter()
+            .filter(|t| credits(&t.album_artist, name) || credits(&t.artist, name))
+            .collect();
+        t.truncate(limit);
+        Ok(t)
+    }
+
+    /// Album artists ranked by how much they're played, then by how many
+    /// albums are in the library: the seeds for recommendations.
+    pub fn top_artists(&self, limit: usize) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT MIN(album_artist) FROM tracks
+             WHERE LOWER(album_artist) NOT IN ('various artists', 'unknown artist', 'va', '')
+             GROUP BY LOWER(album_artist)
+             ORDER BY SUM(play_count) DESC, COUNT(DISTINCT album_id) DESC, MAX(added_at) DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit as i64], |r| r.get(0))?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    // ---- Home ------------------------------------------------------------
+
+    pub fn recently_added_albums(&self, limit: usize) -> Result<Vec<Album>> {
+        let mut a = self.albums()?;
+        a.sort_by(|x, y| y.added_at.cmp(&x.added_at).then(x.title.cmp(&y.title)));
+        a.truncate(limit);
+        Ok(a)
+    }
+
+    /// Albums in the order they were last played.
+    pub fn recently_played_albums(&self, limit: usize) -> Result<Vec<Album>> {
+        let order: Vec<String> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT album_id FROM tracks WHERE last_played IS NOT NULL GROUP BY album_id ORDER BY MAX(last_played) DESC LIMIT ?1",
+            )?;
+            let rows = stmt.query_map([limit as i64], |r| r.get(0))?;
+            rows.filter_map(|r| r.ok()).collect()
+        };
+        let all = self.albums()?;
+        Ok(order.iter().filter_map(|id| all.iter().find(|a| &a.id == id).cloned()).collect())
+    }
+
+    pub fn recently_played_tracks(&self, limit: usize) -> Result<Vec<Track>> {
+        self.query_tracks("WHERE last_played IS NOT NULL ORDER BY last_played DESC LIMIT ?1", [limit as i64])
+    }
+
+    /// Library matches for the unified search: albums, artists and tracks.
+    pub fn search(&self, query: &str, limit: usize) -> Result<(Vec<Album>, Vec<ArtistSummary>, Vec<Track>)> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Ok((vec![], vec![], vec![]));
+        }
+        let words: Vec<&str> = q.split_whitespace().collect();
+        let hit = |hay: &str| {
+            let h = hay.to_lowercase();
+            words.iter().all(|w| h.contains(w))
+        };
+        let mut albums: Vec<Album> = self.albums()?.into_iter().filter(|a| hit(&format!("{} {}", a.title, a.artist))).collect();
+        albums.sort_by_key(|a| !a.title.to_lowercase().starts_with(&q));
+        albums.truncate(limit);
+        let mut artists: Vec<ArtistSummary> = self.artists()?.into_iter().filter(|a| hit(&a.name)).collect();
+        artists.sort_by_key(|a| !a.name.to_lowercase().starts_with(&q));
+        artists.truncate(limit);
+        let mut tracks: Vec<Track> = self
+            .query_tracks(&format!("ORDER BY {TRACK_ORDER}"), [])?
+            .into_iter()
+            .filter(|t| hit(&format!("{} {} {}", t.title, t.artist, t.album)))
+            .collect();
+        tracks.sort_by_key(|t| (!t.title.to_lowercase().starts_with(&q), std::cmp::Reverse(t.play_count)));
+        tracks.truncate(limit * 3);
+        Ok((albums, artists, tracks))
     }
 
     pub fn smart(&self, kind: SmartKind) -> Result<Vec<Track>> {
@@ -835,6 +939,16 @@ mod tests {
         assert_eq!(lib.smart(SmartKind::NeverPlayed).unwrap().len() as u32, stats.tracks - 1);
         let artists = lib.artists().unwrap();
         assert_eq!(artists.iter().map(|a| a.album_count).sum::<u32>(), stats.albums);
+        for a in &artists {
+            let (own, _) = lib.artist_albums(&a.name).unwrap();
+            assert_eq!(own.len() as u32, a.album_count, "{} discography", a.name);
+            assert_eq!(lib.artist_albums(&a.name.to_uppercase()).unwrap().0.len(), own.len(), "case-insensitive");
+        }
+        assert_eq!(lib.recently_played_albums(5).unwrap()[0].id, first_track.album_id);
+        assert_eq!(lib.recently_played_tracks(5).unwrap()[0].id, first_track.id);
+        let (albums, _, tracks) = lib.search(&first_track.title, 5).unwrap();
+        assert!(tracks.iter().any(|t| t.id == first_track.id));
+        assert!(albums.len() <= 5);
         let pl = lib.create_playlist("Road trip", &[first_track.id]).unwrap();
         let second_id = lib.all_tracks().unwrap()[1].id;
         lib.add_to_playlist(pl, &[second_id, first_track.id]).unwrap();
@@ -850,6 +964,16 @@ mod tests {
         assert!(lib.track(first_track.id).unwrap().unwrap().favourite);
         assert_eq!(second.added_or_updated, 0, "unchanged files are skipped");
         assert_eq!(second.removed, 0);
+    }
+
+    #[test]
+    fn artist_credits() {
+        assert!(credits("2Pac", "2pac"));
+        assert!(credits("2Pac feat. Dr. Dre & Roger Troutman", "Dr. Dre"));
+        assert!(credits("Daft Punk, Pharrell Williams", "pharrell williams"));
+        assert!(credits("Harbor & Ash", "Harbor & Ash"));
+        assert!(credits("Song (feat. Nile Rodgers)", "nile rodgers") == false);
+        assert!(!credits("2Pac", "Pac"));
     }
 
     #[test]

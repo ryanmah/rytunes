@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Search, RotateCw, Download } from 'lucide-svelte';
+  import { RotateCw, Download } from 'lucide-svelte';
   import { api, joinArtists, type YtAlbum } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { downloadAlbum, ytAlbumMenu } from '../lib/menus';
@@ -7,13 +7,12 @@
   import YtSongTable from './YtSongTable.svelte';
   import DownloadsPanel from './DownloadsPanel.svelte';
   import YtSetupBanner from './YtSetupBanner.svelte';
+  import YtHome from './YtHome.svelte';
 
   let { q, tab = 'songs' }: { q?: string; tab?: 'songs' | 'albums' | 'artists' } = $props();
   let loading = $state(false);
   let error = $state<string | null>(null);
-  let query = $state('');
   $effect(() => { app.resetTint(); });
-  $effect(() => { query = q ?? ''; });
 
   const results = $derived(q ? app.ytResults[q] : undefined);
   async function load(force = false) {
@@ -27,11 +26,6 @@
   }
   $effect(() => { q; load(); });
 
-  function submit(e: Event) {
-    e.preventDefault();
-    const v = query.trim();
-    if (v) app.navigate({ page: 'yt', q: v, tab });
-  }
   const setTab = (t: typeof tab) => app.replace({ page: 'yt', q, tab: t });
   const meta = (a: YtAlbum) => [a.kind, a.year, joinArtists(a.artists)].filter(Boolean).join(' · ');
 </script>
@@ -40,15 +34,7 @@
   <div class="main">
     <YtSetupBanner />
     {#if !q}
-      <div class="overline">YouTube Music</div>
-      <h1>Find music to play or keep</h1>
-      <p class="lead">Search YouTube Music, play anything straight away, and download songs or whole albums into your library, tagged and with cover art.</p>
-      <form class="bigsearch" onsubmit={submit}>
-        <Search size={18} color="#8a8a92" />
-        <!-- svelte-ignore a11y_autofocus -->
-        <input bind:value={query} placeholder="Artists, albums, songs" autofocus />
-        <button class="pill selected" type="submit" disabled={!query.trim()}>Search</button>
-      </form>
+      <YtHome />
     {:else}
       <div class="head">
         <div>
@@ -118,16 +104,13 @@
       {/if}
     {/if}
   </div>
-  {#if app.showDownloads && q}<DownloadsPanel />{/if}
+  {#if app.showDownloads && (q || app.downloads.length)}<DownloadsPanel />{/if}
 </div>
 
 <style>
   .page { padding: 4px var(--pad-x) 48px; display: flex; gap: 28px; align-items: flex-start; }
   .main { flex: 1; min-width: 0; }
   h1 { font-size: 36px; font-weight: 800; letter-spacing: -1px; line-height: 1.05; margin: 8px 0 18px; overflow-wrap: anywhere; }
-  .lead { color: var(--text-secondary); max-width: 560px; line-height: 1.55; margin: -6px 0 24px; }
-  .bigsearch { display: flex; align-items: center; gap: 12px; max-width: 620px; height: 52px; padding: 0 8px 0 18px; border-radius: 999px; background: var(--bg-input); }
-  .bigsearch input { flex: 1; background: none; border: 0; outline: none; font-size: 16px; min-width: 0; }
   .tabs { display: flex; gap: 8px; margin-bottom: 20px; align-items: center; }
   .spacer { flex: 1; }
   .muted { color: var(--text-secondary); }
@@ -135,7 +118,7 @@
   .error p { white-space: pre-wrap; margin: 0 0 12px; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; margin-bottom: 18px; }
   .acard { display: flex; align-items: center; gap: 14px; padding: 10px; border-radius: 10px; background: var(--bg-card); cursor: pointer; min-width: 0; }
-  .acard:hover { background: #141417; }
+  .acard:hover { background: var(--bg-control); }
   .acover { width: 64px; flex-shrink: 0; }
   .atext { flex: 1; min-width: 0; }
   .at { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

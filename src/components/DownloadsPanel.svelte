@@ -77,7 +77,7 @@
 <style>
   aside {
     width: 300px; flex-shrink: 0; align-self: flex-start; position: sticky; top: 0;
-    background: var(--bg-card); border: 1px solid var(--border-card, #1c1c20); border-radius: 10px; padding: 16px;
+    background: var(--bg-card); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 16px;
   }
   .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
   h3 { margin: 0; font-size: 15px; font-weight: 700; }

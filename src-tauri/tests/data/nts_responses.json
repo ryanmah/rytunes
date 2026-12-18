@@ -1,0 +1,472 @@
+{
+ "live": {
+  "results": [
+   {
+    "channel_name": "1",
+    "now": {
+     "broadcast_title": "AN1MA W/ MOLINARO (R)",
+     "start_timestamp": "2026-12-18T01:00:00Z",
+     "end_timestamp": "2026-12-18T02:00:00Z",
+     "embeds": {
+      "details": {
+       "show_alias": "anima",
+       "episode_alias": "anima-ep",
+       "media": {
+        "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+       },
+       "genres": [
+        {
+         "id": "g",
+         "value": "Ambient"
+        }
+       ],
+       "location_long": "Indonesia",
+       "description": "Ambient and new age selections."
+      }
+     },
+     "links": []
+    },
+    "next": {
+     "broadcast_title": "Charlie Bones",
+     "start_timestamp": "2026-12-18T02:00:00Z",
+     "end_timestamp": "2026-12-18T04:00:00Z",
+     "embeds": {
+      "details": {
+       "show_alias": "the-do-you-breakfast-show",
+       "episode_alias": "the-do-you-breakfast-show-ep",
+       "media": {
+        "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+       },
+       "genres": [
+        {
+         "id": "g",
+         "value": "Eclectic"
+        }
+       ],
+       "location_long": "London",
+       "description": ""
+      }
+     },
+     "links": []
+    },
+    "next2": {
+     "broadcast_title": "Sky Walking w/ Bradley Zero",
+     "start_timestamp": "2026-12-18T04:00:00Z",
+     "end_timestamp": "2026-12-18T05:00:00Z",
+     "embeds": {},
+     "links": []
+    }
+   },
+   {
+    "channel_name": "2",
+    "now": {
+     "broadcast_title": "Slow Focus: Ragas at Dawn",
+     "start_timestamp": "2026-12-18T01:00:00Z",
+     "end_timestamp": "2026-12-18T03:00:00Z",
+     "embeds": {
+      "details": {
+       "show_alias": "100-elements",
+       "episode_alias": "100-elements-ep",
+       "media": {
+        "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+       },
+       "genres": [
+        {
+         "id": "g",
+         "value": "Drone"
+        },
+        {
+         "id": "g",
+         "value": "Raga"
+        }
+       ],
+       "location_long": "Los Angeles",
+       "description": "Beatless and transcendental."
+      }
+     },
+     "links": []
+    },
+    "next": {
+     "broadcast_title": "100 Elements w/ YL",
+     "start_timestamp": "2026-12-18T03:00:00Z",
+     "end_timestamp": "2026-12-18T04:00:00Z",
+     "embeds": {
+      "details": {
+       "show_alias": "100-elements",
+       "episode_alias": "100-elements-ep",
+       "media": {
+        "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+        "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+       },
+       "genres": [
+        {
+         "id": "g",
+         "value": "Hip Hop"
+        }
+       ],
+       "location_long": "New York",
+       "description": ""
+      }
+     },
+     "links": []
+    }
+   }
+  ]
+ },
+ "mixtapes": {
+  "results": [
+   {
+    "mixtape_alias": "poolside",
+    "title": "Poolside",
+    "subtitle": "Balearic, boogie, and sophisti-pop for poolsides, beaches and car stereos.",
+    "description": "Balearic, boogie, and sophisti-pop for poolsides, beaches and car stereos.",
+    "audio_stream_endpoint": "https://stream-mixtape-geo.ntslive.net/mixtape4",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    }
+   },
+   {
+    "mixtape_alias": "slow-focus",
+    "title": "Slow Focus",
+    "subtitle": "Meditative, relaxing and beatless: ambient, drone and ragas.",
+    "description": "Meditative, relaxing and beatless: ambient, drone and ragas.",
+    "audio_stream_endpoint": "https://stream-mixtape-geo.ntslive.net/mixtape",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    }
+   },
+   {
+    "mixtape_alias": "christmas-crackers",
+    "title": "Xmas Crackers",
+    "subtitle": "Feel festive with NTS.",
+    "description": "Feel festive with NTS.",
+    "audio_stream_endpoint": "https://stream-mixtape-geo.ntslive.net/mixtape34",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    }
+   },
+   {
+    "mixtape_alias": "low-key",
+    "title": "Low Key",
+    "subtitle": "Lo-fi hip hop and smooth R&B.",
+    "description": "Lo-fi hip hop and smooth R&B.",
+    "audio_stream_endpoint": "https://stream-mixtape-geo.ntslive.net/mixtape2",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    }
+   },
+   {
+    "mixtape_alias": "memory-lane",
+    "title": "Memory Lane",
+    "subtitle": "Lost in the haze of psychedelic rock.",
+    "description": "Lost in the haze of psychedelic rock.",
+    "audio_stream_endpoint": "https://stream-mixtape-geo.ntslive.net/mixtape6",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    }
+   },
+   {
+    "mixtape_alias": "4-to-the-floor",
+    "title": "4 To The Floor",
+    "subtitle": "House and techno, all day and all night.",
+    "description": "House and techno, all day and all night.",
+    "audio_stream_endpoint": "https://stream-mixtape-geo.ntslive.net/mixtape5",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    }
+   }
+  ]
+ },
+ "shows": {
+  "metadata": {
+   "resultset": {
+    "count": 6,
+    "offset": 0,
+    "limit": 50
+   }
+  },
+  "results": [
+   {
+    "show_alias": "100-elements",
+    "name": "100 Elements w/ YL",
+    "description": "Rap and beats from YL.",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    },
+    "genres": [
+     {
+      "id": "x",
+      "value": "Beats"
+     },
+     {
+      "id": "x",
+      "value": "Hip Hop"
+     }
+    ],
+    "location_short": "NYC",
+    "location_long": "New York",
+    "frequency": "MONTHLY"
+   },
+   {
+    "show_alias": "hd",
+    "name": "1080P w/ HD",
+    "description": "Club music.",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    },
+    "genres": [],
+    "location_short": "NYC",
+    "location_long": "New York",
+    "frequency": "MONTHLY"
+   },
+   {
+    "show_alias": "anima",
+    "name": "AN1MA",
+    "description": "Ambient and new age.",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    },
+    "genres": [
+     {
+      "id": "x",
+      "value": "Ambient"
+     }
+    ],
+    "location_short": "NYC",
+    "location_long": "Indonesia",
+    "frequency": "MONTHLY"
+   },
+   {
+    "show_alias": "the-do-you-breakfast-show",
+    "name": "The Do!! You!!! Breakfast Show w/ Charlie Bones",
+    "description": "Weekday mornings on NTS 1.",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    },
+    "genres": [
+     {
+      "id": "x",
+      "value": "Eclectic"
+     }
+    ],
+    "location_short": "NYC",
+    "location_long": "London",
+    "frequency": "WEEKLY"
+   },
+   {
+    "show_alias": "questing",
+    "name": "Questing w/ Seb Wildblood",
+    "description": "Deep house and beyond.",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    },
+    "genres": [
+     {
+      "id": "x",
+      "value": "House"
+     }
+    ],
+    "location_short": "NYC",
+    "location_long": "London",
+    "frequency": "MONTHLY"
+   },
+   {
+    "show_alias": "zakia",
+    "name": "Zakia",
+    "description": "Leftfield sounds.",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    },
+    "genres": [
+     {
+      "id": "x",
+      "value": "Experimental"
+     },
+     {
+      "id": "x",
+      "value": "Jazz"
+     }
+    ],
+    "location_short": "NYC",
+    "location_long": "London",
+    "frequency": "MONTHLY"
+   }
+  ]
+ },
+ "episodes": {
+  "metadata": {
+   "resultset": {
+    "count": 68,
+    "offset": 0,
+    "limit": 12
+   }
+  },
+  "results": [
+   {
+    "episode_alias": "100-elements-9th-october-2026",
+    "show_alias": "100-elements",
+    "name": "100 Elements w/ YL",
+    "broadcast": "2026-10-09T12:00:00+00:00",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    },
+    "genres": [
+     {
+      "id": "r",
+      "value": "Rap"
+     },
+     {
+      "id": "h",
+      "value": "Hip Hop "
+     }
+    ],
+    "description": "",
+    "audio_sources": [
+     {
+      "url": "https://soundcloud.com/user-202286394-991268468/100-elements-w-yl-091026",
+      "source": "soundcloud"
+     }
+    ]
+   },
+   {
+    "episode_alias": "100-elements-8th-september-2026",
+    "show_alias": "100-elements",
+    "name": "100 Elements w/ YL",
+    "broadcast": "2026-09-08T21:00:00+00:00",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    },
+    "genres": [
+     {
+      "id": "r",
+      "value": "RNB"
+     }
+    ],
+    "description": "",
+    "audio_sources": []
+   },
+   {
+    "episode_alias": "100-elements-25th-march-2026",
+    "show_alias": "100-elements",
+    "name": "100 Elements w/ YL",
+    "broadcast": "2026-03-24T17:00:00+00:00",
+    "media": {
+     "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+     "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+    },
+    "genres": [
+     {
+      "id": "b",
+      "value": "Beats"
+     }
+    ],
+    "description": "",
+    "audio_sources": [
+     {
+      "url": "https://soundcloud.com/user-202286394-991268468/100-elements-w-yl-250326",
+      "source": "soundcloud"
+     }
+    ]
+   }
+  ]
+ },
+ "show": {
+  "show_alias": "100-elements",
+  "name": "100 Elements w/ YL",
+  "description": "Rap and beats from YL.",
+  "media": {
+   "picture_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+   "background_medium": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+   "picture_small": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+   "picture_thumb": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg",
+   "picture_large": "https://media.ntslive.co.uk/resize/400x400/f99d4042-9616-4eec-9f2e-af7ec5e9d64a_1486944000.jpeg"
+  },
+  "genres": [
+   {
+    "id": "x",
+    "value": "Beats"
+   },
+   {
+    "id": "x",
+    "value": "Hip Hop"
+   }
+  ],
+  "location_short": "NYC",
+  "location_long": "New York",
+  "frequency": "MONTHLY"
+ }
+}

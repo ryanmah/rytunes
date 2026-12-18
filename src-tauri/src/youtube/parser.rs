@@ -27,8 +27,8 @@ pub struct YtTrack {
     pub available: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct YtAlbum {
     pub browse_id: String,
     pub title: String,
@@ -40,20 +40,26 @@ pub struct YtAlbum {
     pub tracks: Vec<YtTrack>,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct YtArtistResult {
     pub browse_id: String,
     pub name: String,
     pub thumbnail: String,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct YtArtistPage {
     pub name: String,
     pub thumbnail: String,
     pub albums: Vec<YtAlbum>,
+    /// "Fans might also like".
+    pub related: Vec<YtArtistResult>,
+    /// Browse endpoints (id, params) behind the shelves' "More" buttons, which
+    /// list the full discography; fetched by the client.
+    #[serde(skip)]
+    pub more: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -416,6 +422,69 @@ pub fn parse_album_page(resp: &Value, browse_id_: &str) -> YtAlbum {
     album
 }
 
+/// Every `musicTwoRowItemRenderer` anywhere under `v` (carousels, grids…).
+fn collect_two_row(v: &Value, out: &mut Vec<Value>) {
+    match v {
+        Value::Object(m) => {
+            if let Some(item) = m.get("musicTwoRowItemRenderer") {
+                out.push(item.clone());
+            }
+            for (k, child) in m {
+                if k != "musicTwoRowItemRenderer" {
+                    collect_two_row(child, out);
+                }
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|c| collect_two_row(c, out)),
+        _ => {}
+    }
+}
+
+fn two_row_id(item: &Value) -> String {
+    let id = browse_id(item);
+    if id.is_empty() {
+        nav!(item, "title", "runs", 0).map(browse_id).unwrap_or_default()
+    } else {
+        id
+    }
+}
+
+/// An album/single card. `artist_name` fills in when the card doesn't say
+/// (on an artist's own page the subtitle is just "Album • 2013").
+fn two_row_album(item: &Value, artist_name: &str) -> Option<YtAlbum> {
+    let id = two_row_id(item);
+    if !id.starts_with("MPRE") {
+        return None;
+    }
+    let sub = arr(nav!(item, "subtitle", "runs"));
+    let year = sub.iter().map(|r| s(r.get("text"))).find(|t| is_year(t)).and_then(|t| t.parse().ok());
+    let first = sub.first().map(|r| s(r.get("text"))).unwrap_or_default();
+    let kind = if TYPE_LABELS.contains(&first.as_str()) { first } else { "Album".into() };
+    let mut artists: Vec<YtArtist> = sub
+        .iter()
+        .filter(|r| r.get("navigationEndpoint").is_some())
+        .map(|r| YtArtist { name: s(r.get("text")), id: browse_id(r) })
+        .filter(|a| a.id.starts_with("UC"))
+        .collect();
+    if artists.is_empty() && !artist_name.is_empty() {
+        artists.push(YtArtist { name: artist_name.to_string(), id: String::new() });
+    }
+    Some(YtAlbum {
+        browse_id: id,
+        title: s(nav!(item, "title", "runs", 0, "text")),
+        kind,
+        artists,
+        year,
+        thumbnail: thumb(item),
+        tracks: vec![],
+    })
+}
+
+fn two_row_artist(item: &Value) -> Option<YtArtistResult> {
+    let id = two_row_id(item);
+    id.starts_with("UC").then(|| YtArtistResult { browse_id: id, name: s(nav!(item, "title", "runs", 0, "text")), thumbnail: thumb(item) })
+}
+
 pub fn parse_artist_page(resp: &Value) -> YtArtistPage {
     let name = nav!(resp, "header", "musicImmersiveHeaderRenderer", "title", "runs", 0, "text")
         .or_else(|| nav!(resp, "header", "musicVisualHeaderRenderer", "title", "runs", 0, "text"))
@@ -426,35 +495,48 @@ pub fn parse_artist_page(resp: &Value) -> YtArtistPage {
         .or_else(|| nav!(resp, "header", "musicVisualHeaderRenderer"))
         .map(thumb)
         .unwrap_or_default();
+    let mut page = YtArtistPage { name, thumbnail, ..Default::default() };
     let mut seen = std::collections::HashSet::new();
-    let mut albums = vec![];
     let sections = arr(nav!(resp, "contents", "singleColumnBrowseResultsRenderer", "tabs", 0, "tabRenderer", "content", "sectionListRenderer", "contents"));
     for section in sections {
-        for c in arr(nav!(&section, "musicCarouselShelfRenderer", "contents")) {
+        let Some(shelf) = section.get("musicCarouselShelfRenderer") else { continue };
+        let header = nav!(shelf, "header", "musicCarouselShelfBasicHeaderRenderer");
+        let title = header.map(|h| s(nav!(h, "title", "runs", 0, "text"))).unwrap_or_default();
+        let is_releases = ["Albums", "Singles", "Singles & EPs", "EPs"].contains(&title.as_str());
+        if is_releases {
+            if let Some(ep) = header.and_then(|h| {
+                nav!(h, "moreContentButton", "buttonRenderer", "navigationEndpoint", "browseEndpoint")
+                    .or_else(|| nav!(h, "title", "runs", 0, "navigationEndpoint", "browseEndpoint"))
+            }) {
+                let id = s(ep.get("browseId"));
+                if !id.is_empty() {
+                    page.more.push((id, s(ep.get("params"))));
+                }
+            }
+        }
+        for c in arr(shelf.get("contents")) {
             let Some(item) = c.get("musicTwoRowItemRenderer") else { continue };
-            let mut id = browse_id(item);
-            if id.is_empty() {
-                id = nav!(item, "title", "runs", 0).map(browse_id).unwrap_or_default();
+            if let Some(a) = two_row_album(item, &page.name) {
+                if seen.insert(a.browse_id.clone()) {
+                    page.albums.push(a);
+                }
+            } else if let Some(r) = two_row_artist(item) {
+                if !page.related.iter().any(|x| x.browse_id == r.browse_id) {
+                    page.related.push(r);
+                }
             }
-            if !id.starts_with("MPRE") || !seen.insert(id.clone()) {
-                continue;
-            }
-            let sub = arr(nav!(item, "subtitle", "runs"));
-            let year = sub.iter().map(|r| s(r.get("text"))).find(|t| is_year(t)).and_then(|t| t.parse().ok());
-            let first = sub.first().map(|r| s(r.get("text"))).unwrap_or_default();
-            let kind = if !first.is_empty() && !is_year(&first) { first } else { "Album".into() };
-            albums.push(YtAlbum {
-                browse_id: id,
-                title: s(nav!(item, "title", "runs", 0, "text")),
-                kind,
-                artists: if name.is_empty() { vec![] } else { vec![YtArtist { name: name.clone(), id: String::new() }] },
-                year,
-                thumbnail: thumb(item),
-                tracks: vec![],
-            });
         }
     }
-    YtArtistPage { name, thumbnail, albums }
+    page
+}
+
+/// Album cards from any browse response (an artist's full discography grid,
+/// the New releases page…).
+pub fn parse_album_cards(resp: &Value, artist_name: &str) -> Vec<YtAlbum> {
+    let mut items = vec![];
+    collect_two_row(resp, &mut items);
+    let mut seen = std::collections::HashSet::new();
+    items.iter().filter_map(|i| two_row_album(i, artist_name)).filter(|a| seen.insert(a.browse_id.clone())).collect()
 }
 
 /// Visitor id YouTube hands out, reused on later requests.
@@ -532,6 +614,37 @@ mod tests {
         assert_eq!(p.albums[1].kind, "Album");
         assert_eq!(p.albums[3].kind, "Single");
         assert_eq!(join_artists(&p.albums[0].artists), "Daft Punk");
+    }
+
+    #[test]
+    fn related_artists_and_more_buttons() {
+        let item = |id: &str, title: &str, sub: serde_json::Value| serde_json::json!({ "musicTwoRowItemRenderer": {
+            "title": { "runs": [{ "text": title }] }, "subtitle": { "runs": sub },
+            "navigationEndpoint": { "browseEndpoint": { "browseId": id } } } });
+        let resp = serde_json::json!({
+            "header": { "musicImmersiveHeaderRenderer": { "title": { "runs": [{ "text": "Daft Punk" }] } } },
+            "contents": { "singleColumnBrowseResultsRenderer": { "tabs": [{ "tabRenderer": { "content": { "sectionListRenderer": { "contents": [
+                { "musicCarouselShelfRenderer": {
+                    "header": { "musicCarouselShelfBasicHeaderRenderer": { "title": { "runs": [{ "text": "Albums" }] },
+                        "moreContentButton": { "buttonRenderer": { "navigationEndpoint": { "browseEndpoint": { "browseId": "MPADUCx", "params": "p1" } } } } } },
+                    "contents": [ item("MPREb_1", "Homework", serde_json::json!([{ "text": "1997" }])) ] } },
+                { "musicCarouselShelfRenderer": {
+                    "header": { "musicCarouselShelfBasicHeaderRenderer": { "title": { "runs": [{ "text": "Fans might also like" }] } } },
+                    "contents": [ item("UCjusti", "Justice", serde_json::json!([{ "text": "1.2M subscribers" }])), item("UCcass", "Cassius", serde_json::json!([])) ] } }
+            ] } } } }] } }
+        });
+        let p = parse_artist_page(&resp);
+        assert_eq!(p.albums.len(), 1);
+        assert_eq!(join_artists(&p.albums[0].artists), "Daft Punk");
+        assert_eq!(p.albums[0].year, Some(1997));
+        assert_eq!(p.related.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), vec!["Justice", "Cassius"]);
+        assert_eq!(p.more, vec![("MPADUCx".to_string(), "p1".to_string())]);
+
+        let grid = serde_json::json!({ "contents": { "gridRenderer": { "items": [
+            item("MPREb_9", "New One", serde_json::json!([{ "text": "Single" }, { "text": " • " },
+                { "text": "Justice", "navigationEndpoint": { "browseEndpoint": { "browseId": "UCjusti" } } }])) ] } } });
+        let cards = parse_album_cards(&grid, "");
+        assert_eq!((cards[0].kind.as_str(), join_artists(&cards[0].artists).as_str()), ("Single", "Justice"));
     }
 
     #[test]

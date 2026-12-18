@@ -7,7 +7,7 @@
 <div class="page">
   <div class="overline">Coming next</div>
   <h1>{name}</h1>
-  <p>This screen isn't in the Rust prototype yet. Albums, album pages, playback and the play queue work today.</p>
+  <p>This screen isn't in the Rust prototype yet. Everything else in the sidebar works today.</p>
   <button class="pill" onclick={() => app.navigate({ page: 'albums' })}>Go to Albums</button>
 </div>
 

@@ -397,6 +397,9 @@ impl Engine {
     }
 
     fn seek(&mut self, d: Duration) {
+        if self.state.current().map(|t| t.path.starts_with("stream:")).unwrap_or(false) {
+            return;
+        }
         if let Some(sink) = &self.sink {
             if let Err(e) = sink.try_seek(d) {
                 log::warn!("seek failed: {e}");
@@ -416,8 +419,34 @@ impl Engine {
             self.state.error = Some(e);
             return;
         }
+        // Live radio: an endless HTTP stream, decoded as it arrives.
+        if let Some(url) = track.path.strip_prefix("stream:") {
+            self.state.loading = true;
+            self.publish();
+            let r = HttpStream::open(url);
+            self.state.loading = false;
+            match r.and_then(|(reader, hint)| {
+                let mut b = rodio::Decoder::builder().with_data(reader).with_seekable(false);
+                if let Some(h) = hint {
+                    b = b.with_hint(h);
+                }
+                b.build().map_err(|e| format!("Can't play this stream: {e}"))
+            }) {
+                Ok(source) => {
+                    let sink = rodio::Sink::connect_new(self.stream.as_ref().unwrap().mixer());
+                    sink.set_volume(self.state.volume * self.state.volume);
+                    sink.append(source);
+                    sink.play();
+                    self.sink = Some(sink);
+                    self.state.playing = true;
+                    self.counted = true; // radio doesn't count as library plays
+                }
+                Err(e) => self.state.error = Some(e),
+            }
+            return;
+        }
         let mut path = track.path.clone();
-        if path.starts_with("ytmusic:") {
+        if path.starts_with("ytmusic:") || path.starts_with("ytdl:") {
             self.state.loading = true;
             self.publish();
             let r = (self.resolver)(&track);
@@ -435,6 +464,15 @@ impl Engine {
             .and_then(|f| rodio::Decoder::try_from(f).map_err(|e| format!("Can't decode {}: {e}", track.title)));
         match result {
             Ok(source) => {
+                // Radio episodes arrive without a known length: take it from the file.
+                if self.state.duration_ms == 0 {
+                    if let Some(d) = rodio::Source::total_duration(&source) {
+                        self.state.duration_ms = d.as_millis() as u64;
+                        if let Some(t) = self.state.queue.get_mut(i) {
+                            t.duration_ms = self.state.duration_ms;
+                        }
+                    }
+                }
                 let sink = rodio::Sink::connect_new(self.stream.as_ref().unwrap().mixer());
                 sink.set_volume(self.state.volume * self.state.volume);
                 sink.append(source);
@@ -446,6 +484,59 @@ impl Engine {
                 log::warn!("{e}");
                 self.state.error = Some(e);
             }
+        }
+    }
+}
+
+/// A live HTTP audio stream as a reader the decoder can use. It can't seek;
+/// `Seek` only reports the current position (all the probe asks for).
+struct HttpStream {
+    body: std::sync::Mutex<reqwest::blocking::Response>,
+    pos: u64,
+}
+
+impl HttpStream {
+    /// Connects and returns the stream plus a format hint from its content type.
+    fn open(url: &str) -> Result<(Self, Option<&'static str>), String> {
+        let resp = reqwest::blocking::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .user_agent(concat!("ryTunes/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|e| e.to_string())?
+            .get(url)
+            .send()
+            .map_err(|e| format!("Couldn't connect to the stream: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("The stream answered {}", resp.status()));
+        }
+        let ct = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_lowercase();
+        let hint = if ct.contains("mpeg") || ct.contains("mp3") {
+            Some("mp3")
+        } else if ct.contains("aac") || ct.contains("aacp") {
+            Some("aac")
+        } else if ct.contains("ogg") {
+            Some("ogg")
+        } else {
+            None
+        };
+        Ok((Self { body: std::sync::Mutex::new(resp), pos: 0 }, hint))
+    }
+}
+
+impl std::io::Read for HttpStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.body.get_mut().map_err(|_| std::io::Error::other("stream poisoned"))?.read(buf)?;
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl std::io::Seek for HttpStream {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        match to {
+            std::io::SeekFrom::Current(0) => Ok(self.pos),
+            std::io::SeekFrom::Start(p) if p == self.pos => Ok(self.pos),
+            _ => Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "live streams can't seek")),
         }
     }
 }

@@ -31,7 +31,8 @@ rodio = { version = "0.21", default-features = false, features = ["playback", "s
 dirs = "6"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 parking_lot = "0.12"
-tokio = { version = "1", features = ["macros"] }
+futures = "0.3"
+tokio = { version = "1", features = ["macros", "rt"] }
 crossbeam-channel = "0.5"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
