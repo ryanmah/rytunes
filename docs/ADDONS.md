@@ -142,7 +142,7 @@ waiting on the network doesn't count). It defines global functions:
 |---|---|
 | `home()` | A Page (required). |
 | `browse(id)`, `search(q)` | A Page. |
-| `resolve(id, intent)` | `{ url, ext?, headers?, via? }` for an item whose `play.via` is `"resolve"`; `intent` is `"stream"` or `"download"`. Called each time the song plays, so expiring addresses are fine. |
+| `resolve(id, intent)` | `{ url, ext?, headers?, via? }` for an item whose `play.via` is `"resolve"`; `intent` is `"stream"` or `"download"`. Called each time the song plays, so expiring addresses are fine. For FLAC delivered as DASH segments (fragmented MP4), return `{ segments: [initUrl, mediaUrl…], ext: "flac", headers? }` instead: ryTunes fetches them and unwraps a plain .flac file. |
 | `status()` | `{ signedIn, text }`, shown next to the action buttons. |
 | *(each action id)* | `{ message }`. |
 
@@ -156,6 +156,9 @@ Throwing an `Error` shows its message to the user.
 | `host.storage.get(k)` / `.set(k, v)` / `.remove(k)` | A private store for tokens and caches. |
 | `host.settings()` | The user's settings. `host.forgetSetting(k)` drops one (e.g. a password once you have a token). |
 | `host.oauth({ url, port })` | Opens `url` in the browser and waits (up to 5 minutes) for the redirect to `http://127.0.0.1:<port>/…`; returns its query parameters. The url's host must be in `permissions`. |
+| `host.oauth({ url, redirect })` | For services whose redirect is a fixed `https://` address of their own app: opens `url` in a ryTunes window (no access to ryTunes itself) and returns the query of the first navigation to `redirect`. |
+| `host.open(url)` | Opens `url` (a host in `permissions`) in the browser, e.g. a device-code approval page. |
+| `host.sleep(ms)` | Waits up to 10 seconds, e.g. between sign-in polls; not counted against the script's time limit. |
 | `host.md5(s)`, `host.sha256(s, "hex" \| "base64url")`, `host.random(n)`, `host.base64(s, urlSafe)`, `host.unbase64(s)` | Helpers (PKCE, request signing). |
 | `host.log(...)`, `console.log(...)` | Written to ryTunes' log. |
 

@@ -208,6 +208,8 @@ const PRELUDE: &str = r#"
     settings: () => call("settings"),
     forgetSetting: (k) => { call("settings.forget", k); },
     oauth: (o) => call("oauth", o),
+    open: (url) => { call("open", String(url)); },
+    sleep: (ms) => { call("sleep", Math.max(0, Number(ms) || 0)); },
     md5: (s) => call("md5", String(s)),
     sha256: (s, enc) => call("sha256", [String(s), enc || "hex"]),
     random: (n) => call("random", n || 32),
@@ -444,6 +446,23 @@ impl Host {
                 Ok(Value::Null)
             }
             "oauth" => self.oauth(arg),
+            "open" => {
+                let url = arg.as_str().unwrap_or_default();
+                if !host_allowed(&self.permissions, url) {
+                    bail!("{} isn't allowed to open {url}.", self.name);
+                }
+                if !(cfg!(debug_assertions) && std::env::var_os("RYTUNES_ADDON_REMAP").is_some()) {
+                    use tauri_plugin_opener::OpenerExt;
+                    let app = APP.get().ok_or_else(|| anyhow!("ryTunes isn't ready"))?;
+                    app.opener().open_url(url, None::<&str>).map_err(|e| anyhow!("Couldn't open the browser: {e}"))?;
+                }
+                Ok(Value::Null)
+            }
+            // Waits up to 10 s (sign-in polling); not counted against the script's time.
+            "sleep" => {
+                std::thread::sleep(Duration::from_millis(arg.as_u64().unwrap_or(0).min(10_000)));
+                Ok(Value::Null)
+            }
             "md5" => {
                 use md5::Digest;
                 Ok(json!(format!("{:x}", md5::Md5::digest(arg.as_str().unwrap_or_default().as_bytes()))))
@@ -512,16 +531,25 @@ impl Host {
     /// page to redirect to http://127.0.0.1:<port>/…; returns its query.
     fn oauth(&self, arg: Value) -> Result<Value> {
         let url = arg["url"].as_str().ok_or_else(|| anyhow!("oauth needs a url"))?;
-        let port = arg["port"].as_u64().filter(|p| (1024..=65535).contains(p)).ok_or_else(|| anyhow!("oauth needs a port between 1024 and 65535"))? as u16;
+        // A fixed https redirect (an app's own) is caught in a ryTunes window;
+        // otherwise the browser comes back to a loopback port.
+        let redirect = arg["redirect"].as_str().filter(|r| r.starts_with("https://")).map(str::to_string);
+        let port = match redirect {
+            Some(_) => 0,
+            None => arg["port"].as_u64().filter(|p| (1024..=65535).contains(p)).ok_or_else(|| anyhow!("oauth needs a port between 1024 and 65535"))? as u16,
+        };
         if !host_allowed(&self.permissions, url) {
             bail!("{} isn't allowed to open {url}.", self.name);
         }
         // Debug test runs: the stand-in sign-in page redirects straight back.
-        if cfg!(debug_assertions) && std::env::var_os("RYTUNES_ADDON_REMAP").is_some() {
+        if cfg!(debug_assertions) && std::env::var_os("RYTUNES_ADDON_REMAP").is_some() && !(redirect.is_some() && std::env::var_os("RYTUNES_OAUTH_WINDOW").is_some()) {
             let resp = reqwest::blocking::Client::builder().redirect(reqwest::redirect::Policy::none()).build()?.get(test_remap(url)).send()?;
             let loc = resp.headers().get("location").and_then(|v| v.to_str().ok()).ok_or_else(|| anyhow!("no redirect"))?;
             let q: HashMap<String, String> = reqwest::Url::parse(loc)?.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
             return Ok(serde_json::to_value(q)?);
+        }
+        if let Some(redirect) = redirect {
+            return self.oauth_window(url, &redirect);
         }
         let listener = std::net::TcpListener::bind(("127.0.0.1", port)).map_err(|e| anyhow!("Couldn't listen for the sign-in on port {port}: {e}"))?;
         listener.set_nonblocking(true)?;
@@ -562,6 +590,49 @@ impl Host {
                 }
                 Err(e) => bail!("{e}"),
             }
+        }
+    }
+}
+
+impl Host {
+    /// Opens the sign-in page in a ryTunes window and catches the navigation
+    /// to `redirect`; returns its query. The page gets no access to ryTunes.
+    fn oauth_window(&self, url: &str, redirect: &str) -> Result<Value> {
+        use tauri::Manager;
+        let app = APP.get().ok_or_else(|| anyhow!("ryTunes isn't ready"))?;
+        const LABEL: &str = "addon-signin";
+        if let Some(w) = app.get_webview_window(LABEL) {
+            let _ = w.destroy();
+        }
+        let (tx, rx) = mpsc::channel::<Option<HashMap<String, String>>>();
+        let nav_tx = Mutex::new(tx.clone());
+        let want = redirect.to_string();
+        let window = tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::External(test_remap(url).parse()?))
+            .title(format!("Sign in to {}", self.name))
+            .inner_size(480.0, 720.0)
+            .center()
+            .on_navigation(move |u| {
+                if u.as_str().starts_with(&want) {
+                    let q = u.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+                    let _ = nav_tx.lock().send(Some(q));
+                    return false;
+                }
+                true
+            })
+            .build()
+            .map_err(|e| anyhow!("Couldn't open the sign-in window: {e}"))?;
+        let closed_tx = Mutex::new(tx);
+        window.on_window_event(move |e| {
+            if matches!(e, tauri::WindowEvent::Destroyed) {
+                let _ = closed_tx.lock().send(None);
+            }
+        });
+        let got = rx.recv_timeout(Duration::from_secs(600));
+        let _ = window.destroy();
+        match got {
+            Ok(Some(q)) => Ok(serde_json::to_value(q)?),
+            Ok(None) => bail!("The sign-in window was closed."),
+            Err(_) => bail!("Sign-in timed out."),
         }
     }
 }

@@ -410,7 +410,7 @@
   .tools span { display: inline-flex; align-items: center; gap: 5px; }
   .tools span.ok { color: var(--text-secondary); }
   select {
-    height: 34px; border-radius: 8px; background: var(--bg-control); color: #fff; border: 1px solid var(--border-strong);
+    height: 34px; color-scheme: dark; border-radius: 8px; background: var(--bg-control); color: #fff; border: 1px solid var(--border-strong);
     padding: 0 10px; font: inherit; font-size: 13px; flex-shrink: 0;
   }
   .err { color: var(--accent-badge-text); }

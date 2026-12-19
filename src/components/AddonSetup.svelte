@@ -84,7 +84,7 @@
         {/each}
         {#if status}<span class="status">{#if status.startsWith('Signed in')}<Check size={12} />{/if} {status}</span>{/if}
       </div>
-      {#if busy === 'signIn'}<p class="fh">Finish signing in in your browser, then come back here.</p>{/if}
+      {#if busy === 'signIn'}<p class="fh">Finish signing in in the window or browser that opened, then come back here.</p>{:else if busy === 'signInCode'}<p class="fh">Approve ryTunes on the page that opened in your browser; this finishes by itself.</p>{/if}
     </form>
   {/if}
 </div>

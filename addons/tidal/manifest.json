@@ -1,0 +1,40 @@
+{
+  "id": "tidal",
+  "name": "Tidal",
+  "description": "Stream Tidal with your subscription, up to 24-bit/192 kHz: search, favourites, playlists, albums and artists, and download songs into your library as FLAC.",
+  "version": "1.0.0",
+  "protocol": 2,
+  "icon": "lucide:waves",
+  "searchHint": "Search Tidal",
+  "capabilities": ["home", "search"],
+  "main": "main.js",
+  "permissions": [
+    "api.tidal.com",
+    "auth.tidal.com",
+    "login.tidal.com",
+    "link.tidal.com"
+  ],
+  "settings": [
+    {
+      "key": "quality",
+      "label": "Quality",
+      "type": "select",
+      "options": ["Hi-Res up to 24-bit/192 kHz", "CD quality (16-bit FLAC)", "AAC 320 kbps"],
+      "help": "Hi-Res needs the main sign-in, not the code one, and a Tidal plan that includes it. Hi-Res songs take a few seconds to start, because they arrive in pieces that ryTunes joins into one FLAC file first."
+    },
+    {
+      "key": "downloads",
+      "label": "Downloads",
+      "type": "select",
+      "options": ["Anything I can stream", "Off"],
+      "help": "Downloading streamed music (as tidal-dl does) is against Tidal's terms and could get the account suspended."
+    }
+  ],
+  "actions": [
+    { "id": "signIn", "label": "Sign in to Tidal" },
+    { "id": "signInCode", "label": "Sign in with a code instead" },
+    { "id": "signOut", "label": "Sign out" }
+  ],
+  "help": "Needs a paid Tidal plan. Sign in opens Tidal's own sign-in page in a ryTunes window; ryTunes never sees your password. If that window doesn't work, Sign in with a code opens link.tidal.com in your browser, but that sign-in tops out at CD quality. Tidal doesn't offer playback keys to apps like this, so like tidalapi and tidal-dl this addon uses the keys of Tidal's own apps. That's unofficial: it can stop working if Tidal changes them.",
+  "links": [{ "label": "Tidal account", "url": "https://account.tidal.com" }]
+}

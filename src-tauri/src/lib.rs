@@ -11,6 +11,7 @@ mod assistant;
 mod library;
 mod nts;
 mod opus;
+mod dash;
 mod matching;
 mod tagging;
 mod scrobble;
@@ -252,6 +253,15 @@ fn resolve_track(app: &AppHandle, cache: &Path, t: &Track) -> Result<Resolved, S
             return Ok(Resolved::File(p.to_string_lossy().into()));
         }
         let v = addons::script::call(&m, "resolve", vec![serde_json::json!(id), serde_json::json!("stream")], std::time::Duration::from_secs(60)).map_err(|e| format!("{e:#}"))?;
+        // Segmented FLAC (Tidal): fetched whole, then played.
+        if let Some(segs) = segments(&v) {
+            let headers: HashMap<String, String> = serde_json::from_value(v["headers"].clone()).unwrap_or_default();
+            let out = dir.join(format!("{}.flac", &key[..20]));
+            let started = std::time::Instant::now();
+            dash::fetch_flac(&segs, &headers, &out).map_err(|e| format!("Couldn't get this song from {}: {e:#}", m.name))?;
+            log::info!("{}: {} segments in {:?}", m.name, segs.len(), started.elapsed());
+            return Ok(Resolved::File(out.to_string_lossy().into()));
+        }
         let url = v["url"].as_str().ok_or_else(|| format!("{} gave no address to play.", m.name))?.to_string();
         if v["via"].as_str() == Some("ytdlp") {
             let mut via = t.clone();
@@ -276,6 +286,12 @@ fn resolve_track(app: &AppHandle, cache: &Path, t: &Track) -> Result<Resolved, S
         return stream::open(url, HashMap::new(), &final_path).map(Resolved::Stream);
     }
     resolve_youtube(app, cache, t).map(Resolved::File)
+}
+
+/// A script addon's segmented audio: `{"segments": [init, media…], "ext": "flac"}`.
+fn segments(v: &serde_json::Value) -> Option<Vec<String>> {
+    let list: Vec<String> = v["segments"].as_array()?.iter().filter_map(|u| u.as_str().map(str::to_string)).collect();
+    (list.len() >= 2 && v["ext"].as_str() == Some("flac")).then_some(list)
 }
 
 /// Removes cached addon audio older than a week.
@@ -1542,6 +1558,12 @@ fn addon_download_files(app: &AppHandle, m: &addons::Manifest, items: Vec<addons
         let r = (|| -> Result<(), String> {
             let id = &i.play.as_ref().ok_or("no audio")?.url;
             let v = addons::script::call(m, "resolve", vec![serde_json::json!(id), serde_json::json!("download")], std::time::Duration::from_secs(120)).map_err(|e| format!("{e:#}"))?;
+            let file = if let Some(segs) = segments(&v) {
+                let headers: HashMap<String, String> = serde_json::from_value(v["headers"].clone()).unwrap_or_default();
+                let file = tmp.join(format!("{n}.flac"));
+                dash::fetch_flac(&segs, &headers, &file).map_err(|e| format!("{e:#}"))?;
+                file
+            } else {
             let url = v["url"].as_str().ok_or("The addon gave no download address.")?;
             if !url.starts_with("https://") && !(cfg!(debug_assertions) && url.starts_with("http://127.0.0.1:")) {
                 return Err("The download address isn't https.".into());
@@ -1552,6 +1574,8 @@ fn addon_download_files(app: &AppHandle, m: &addons::Manifest, items: Vec<addons
             let mut out = std::fs::File::create(&file).map_err(|e| e.to_string())?;
             std::io::copy(&mut resp, &mut out).map_err(|e| e.to_string())?;
             drop(out);
+            file
+            };
             let meta = i.meta.clone().unwrap_or_default();
             let set = cleanup::TagSet {
                 title: Some(i.title.clone()),
