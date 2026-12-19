@@ -9,13 +9,13 @@ tauri = os.path.join(root, "src-tauri")
 
 # Crates compiled into the app on any platform (not build or test tools).
 tree = subprocess.run(["cargo", "tree", "-e", "normal", "--target", "all", "--prefix", "none", "--format", "{p}"],
-                      cwd=tauri, capture_output=True, text=True, check=True).stdout
+                      cwd=tauri, capture_output=True, text=True, encoding="utf-8", check=True).stdout
 wanted = set()
 for line in tree.splitlines():
     parts = line.split()
     if len(parts) >= 2 and parts[1].startswith("v"):
         wanted.add((parts[0], parts[1][1:]))
-meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1"], cwd=tauri, capture_output=True, text=True, check=True).stdout)
+meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1"], cwd=tauri, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
 own = {p["name"] for p in meta["packages"] if p["source"] is None}
 crates = []
 for p in meta["packages"]:
@@ -25,7 +25,7 @@ for p in meta["packages"]:
 crates.sort(key=lambda c: (c["name"].lower(), c["version"]))
 
 # npm packages whose code ships in the app's page (runtime dependencies).
-pkg = json.load(open(os.path.join(root, "package.json")))
+pkg = json.load(open(os.path.join(root, "package.json"), encoding="utf-8"))
 names = list(pkg.get("dependencies", {})) + ["svelte"]
 npm, seen = [], set()
 def add(name):
@@ -33,7 +33,7 @@ def add(name):
     seen.add(name)
     path = os.path.join(root, "node_modules", name, "package.json")
     if not os.path.exists(path): return
-    p = json.load(open(path))
+    p = json.load(open(path, encoding="utf-8"))
     repo = p.get("repository")
     url = (repo.get("url") if isinstance(repo, dict) else repo) or p.get("homepage") or f"https://www.npmjs.com/package/{name}"
     url = url.replace("git+", "").replace(".git", "").replace("git://", "https://")
@@ -43,5 +43,5 @@ for n in names: add(n)
 npm.sort(key=lambda c: c["name"].lower())
 
 out = os.path.join(root, "src", "lib", "credits.json")
-json.dump({"crates": crates, "npm": npm}, open(out, "w"), indent=0)
+json.dump({"crates": crates, "npm": npm}, open(out, "w", encoding="utf-8"), indent=0, ensure_ascii=False)
 print(f"{len(crates)} crates, {len(npm)} npm packages -> {out}", file=sys.stderr)
