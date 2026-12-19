@@ -1537,7 +1537,7 @@ fn addon_download_files(app: &AppHandle, m: &addons::Manifest, items: Vec<addons
             let id = &i.play.as_ref().ok_or("no audio")?.url;
             let v = addons::script::call(m, "resolve", vec![serde_json::json!(id), serde_json::json!("download")], std::time::Duration::from_secs(120)).map_err(|e| format!("{e:#}"))?;
             let url = v["url"].as_str().ok_or("The addon gave no download address.")?;
-            if !url.starts_with("https://") {
+            if !url.starts_with("https://") && !(cfg!(debug_assertions) && url.starts_with("http://127.0.0.1:")) {
                 return Err("The download address isn't https.".into());
             }
             let ext = v["ext"].as_str().filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric()) && e.len() <= 5).map(str::to_string).unwrap_or_else(|| podcasts::audio_ext(url).to_string());

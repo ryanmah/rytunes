@@ -206,6 +206,7 @@ const PRELUDE: &str = r#"
       remove: (k) => { call("storage.remove", k); },
     }),
     settings: () => call("settings"),
+    forgetSetting: (k) => { call("settings.forget", k); },
     oauth: (o) => call("oauth", o),
     md5: (s) => call("md5", String(s)),
     sha256: (s, enc) => call("sha256", [String(s), enc || "hex"]),
@@ -421,6 +422,15 @@ impl Host {
                 Value::Object(o) => Value::Object(o.clone()),
                 _ => json!({}),
             }),
+            // Lets an addon drop a password once it has a session token.
+            "settings.forget" => {
+                let mut d = self.store();
+                if let Some(o) = d["settings"].as_object_mut() {
+                    o.remove(arg.as_str().unwrap_or_default());
+                }
+                self.save(d)?;
+                Ok(Value::Null)
+            }
             "oauth" => self.oauth(arg),
             "md5" => {
                 use md5::Digest;

@@ -16,7 +16,11 @@
 
   async function load() {
     saved = await api.addonSettings(manifest.id);
-    values = Object.fromEntries(manifest.settings.map((f) => [f.key, f.type === 'password' ? '' : String(saved[f.key] ?? '')]));
+    values = Object.fromEntries(manifest.settings.map((f) => {
+      const v = f.type === 'password' ? '' : String(saved[f.key] ?? '');
+      // A menu shows its first choice until one is picked.
+      return [f.key, f.type === 'select' && !f.options.includes(v) ? (f.options[0] ?? '') : v];
+    }));
     dirty = false;
     try { const s = await api.addonAction(manifest.id, 'status'); status = s?.text ?? ''; } catch { status = ''; }
   }
@@ -93,6 +97,7 @@
   .f { display: flex; flex-direction: column; gap: 4px; max-width: 460px; }
   .fl { font-size: 12px; font-weight: 600; }
   .fh { font-size: 11px; color: var(--text-tertiary); }
+  select { color-scheme: dark; color: var(--text-primary, #fff); }
   input, select { height: 32px; border-radius: 8px; background: var(--bg-input); border: 1px solid var(--border-subtle); padding: 0 10px; font-size: 13px; outline: none; }
   input:focus { border-color: var(--border-strong); }
   .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
