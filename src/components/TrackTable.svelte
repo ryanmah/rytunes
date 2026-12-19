@@ -172,7 +172,7 @@
           {:else if c === 'title'}
             <span class="cell title">
               {#if thumbs}<span class="thumb"><Cover albumId={t.albumId} url={t.artUrl} radius={3} /></span>{/if}
-              <span class="ellipsis">{t.title}</span>
+              <button class="ellipsis tlink" title="Play" onclick={(e) => { e.stopPropagation(); onplay(list, i); }} ondblclick={(e) => e.stopPropagation()}>{t.title}</button>
             </span>
           {:else if c === 'artist'}
             <span class="cell artist ellipsis">{t.artist}</span>
@@ -236,4 +236,6 @@
   .row:hover .heart button { opacity: 1; }
   .heart button:hover { color: #fff; }
   .heart button.on:hover { color: var(--accent); }
+  .tlink { text-align: left; font: inherit; color: inherit; min-width: 0; cursor: pointer; }
+  .tlink:hover { text-decoration: underline; }
 </style>

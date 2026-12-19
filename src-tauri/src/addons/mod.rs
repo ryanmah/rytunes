@@ -7,7 +7,7 @@
 //! Built-in addons (NTS) implement it in Rust; anyone can host an addon as a
 //! small web service and add it by its manifest address.
 
-pub mod nts;
+
 pub mod script;
 
 use std::time::Duration;

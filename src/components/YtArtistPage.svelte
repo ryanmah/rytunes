@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { link } from '../lib/links';
   import { Download, ExternalLink, RotateCw } from 'lucide-svelte';
-  import { openUrl } from '@tauri-apps/plugin-opener';
   import { api, ytBrowseUrl, type YtAlbum, type YtArtistPage } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { downloadAlbum, ytAlbumMenu } from '../lib/menus';
@@ -48,7 +48,7 @@
           <div class="count">{page.albums.length} releases{local.length ? ` · ${local.length} in your library` : ''}</div>
           <div class="buttons">
             {#if local.length}<button class="btn-secondary" onclick={() => app.navigate({ page: 'artist', name: local[0].artist })}>Your library</button>{/if}
-            <button class="btn-round" title="Open on music.youtube.com" onclick={() => openUrl(ytBrowseUrl(id))}><ExternalLink size={17} /></button>
+            <button class="btn-round" title="Open on music.youtube.com" use:link={ytBrowseUrl(id)}><ExternalLink size={17} /></button>
           </div>
         </div>
       </div>

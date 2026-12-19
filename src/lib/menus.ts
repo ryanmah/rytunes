@@ -1,5 +1,6 @@
 // Right-click menus shared by every track and album list.
-import { revealItemInDir, openUrl } from '@tauri-apps/plugin-opener';
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
+import { linkItems } from './links';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { api, joinArtists, ytBrowseUrl, ytWatchUrl, type Album, type Track, type YtAlbum, type YtTrack } from './api';
 import { app, type MenuItem } from './app.svelte';
@@ -38,7 +39,7 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
   const one = tracks.length === 1 ? tracks[0] : null;
   // YouTube previews in the queue aren't library tracks: only offer what applies.
   if (tracks.some((t) => t.id < 0)) {
-    const links: MenuItem[] = one?.youtubeId ? [{ label: 'Open on music.youtube.com', action: () => openUrl(ytWatchUrl(one.youtubeId!)) }] : [];
+    const links: MenuItem[] = one?.youtubeId ? linkItems(ytWatchUrl(one.youtubeId), 'Open on music.youtube.com') : [];
     return [...extra, ...(extra.length && links.length ? [{ separator: true } as MenuItem] : []), ...links];
   }
   const allFav = tracks.every((t) => app.isFav(t));
@@ -57,7 +58,7 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
       { label: 'Go to artist', action: () => app.navigate({ page: 'artist', name: one.albumArtist }) },
       { label: 'Find in', submenu: findIn(`${one.artist} ${one.title}`, 'songs', one) },
     );
-    if (one.youtubeId) items.push({ label: 'Open on music.youtube.com', action: () => openUrl(ytWatchUrl(one.youtubeId!)) });
+    if (one.youtubeId) items.push(...linkItems(ytWatchUrl(one.youtubeId), 'Open on music.youtube.com'));
   }
   items.push(
     { separator: true },
@@ -164,7 +165,7 @@ export function ytSongMenu(t: YtTrack, list: YtTrack[], index: number, albumArti
   if (t.albumId) items.push({ label: 'Go to album', action: () => app.navigate({ page: 'ytAlbum', id: t.albumId }) });
   const artist = t.artists.find((a) => a.id);
   if (artist) items.push({ label: 'Go to artist', action: () => app.navigate({ page: 'ytArtist', id: artist.id }) });
-  items.push({ label: 'Open on music.youtube.com', action: () => openUrl(ytWatchUrl(t.videoId)) });
+  items.push(...linkItems(ytWatchUrl(t.videoId), 'Open on music.youtube.com'));
   return items;
 }
 
@@ -175,6 +176,6 @@ export function ytAlbumMenu(a: YtAlbum): MenuItem[] {
   ];
   const artist = a.artists.find((x) => x.id);
   if (artist) items.push({ label: `Go to ${joinArtists(a.artists)}`, action: () => app.navigate({ page: 'ytArtist', id: artist.id }) });
-  items.push({ separator: true }, { label: 'Open on music.youtube.com', action: () => openUrl(ytBrowseUrl(a.browseId)) });
+  items.push({ separator: true }, ...linkItems(ytBrowseUrl(a.browseId), 'Open on music.youtube.com'));
   return items;
 }

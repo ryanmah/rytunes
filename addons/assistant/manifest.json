@@ -1,0 +1,9 @@
+{
+  "id": "assistant",
+  "name": "Claude assistant",
+  "description": "Ask Claude for playlists and recommendations from your listening and YouTube Music, in ryTunes or from Claude Desktop and Claude Code.",
+  "version": "1.0.0",
+  "protocol": 2,
+  "kind": "builtin",
+  "icon": "lucide:sparkles"
+}

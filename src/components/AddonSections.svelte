@@ -116,7 +116,8 @@
             </button>
             <div class="rbody">
               {#if it.browse}<button class="rt link" onclick={() => open(it)}>{#if cur && app.player.playing}<AudioLines size={13} color="var(--accent)" /> {/if}{it.title}</button>
-              {:else}<div class="rt">{#if cur && app.player.playing}<AudioLines size={13} color="var(--accent)" /> {/if}{it.title}</div>{/if}
+              {:else if it.play}<button class="rt link" title="Play" onclick={(e) => { e.stopPropagation(); play(sec, i); }} ondblclick={(e) => e.stopPropagation()}>{#if cur && app.player.playing}<AudioLines size={13} color="var(--accent)" /> {/if}{it.title}</button>
+              {:else}<div class="rt">{it.title}</div>{/if}
               <div class="rm">{[it.subtitle, day(it.date), dur(it.duration), it.tags.slice(0, 3).join(', ')].filter(Boolean).join(' · ')}{#if !it.play && !it.browse} · no audio{/if}</div>
               {#if it.description}<div class="rd">{it.description}</div>{/if}
             </div>

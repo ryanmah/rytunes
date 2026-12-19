@@ -3,7 +3,7 @@
   import { api, type Station } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { radio, stationLine } from '../lib/radio.svelte';
-  import { openUrl } from '@tauri-apps/plugin-opener';
+  import { linkItems } from '../lib/links';
 
   let { station: s }: { station: Station } = $props();
   let imgFailed = $state(false);
@@ -20,7 +20,7 @@
      oncontextmenu={(e) => app.openMenu(e, [
        { label: playing && app.player.playing ? 'Pause' : 'Play', action: click },
        { label: preset ? 'Remove from presets' : 'Save as preset', action: () => radio.toggle(s) },
-       ...(s.homepage ? [{ label: 'Open station website', action: () => openUrl(s.homepage) }] : []),
+       ...(s.homepage ? linkItems(s.homepage, 'Open station website') : []),
      ])}>
   <div class="logo">
     {#if s.favicon && !imgFailed}<img src={s.favicon} alt="" referrerpolicy="no-referrer" loading="lazy" onerror={() => (imgFailed = true)} />

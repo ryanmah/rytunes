@@ -36,7 +36,7 @@
           </button>
         {/if}
         <span class="text">
-          <span class="title">{t.title}</span>
+          <button class="title tlink" title="Play" onclick={() => play(i)} ondblclick={(e) => e.stopPropagation()}>{t.title}</button>
           <span class="artists">
             {#each t.artists as a, k}{#if k}{', '}{/if}{#if a.id}<button onclick={() => app.navigate({ page: 'ytArtist', id: a.id })}>{a.name}</button>{:else}{a.name}{/if}{/each}
           </span>
@@ -102,4 +102,6 @@
   .bar { width: 70px; height: 3px; background: var(--track-inactive); border-radius: 3px; overflow: hidden; }
   .bar span { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
   .pct { color: var(--accent-badge-text); font-weight: 600; width: 32px; text-align: right; }
+  .tlink { text-align: left; font: inherit; font-weight: 600; color: inherit; cursor: pointer; max-width: 100%; }
+  .tlink:hover { text-decoration: underline; }
 </style>

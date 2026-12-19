@@ -7,12 +7,19 @@
   import AlbumGrid from './AlbumGrid.svelte';
   import TrackTable from './TrackTable.svelte';
   import { albumMenu } from '../lib/menus';
+  import FilterField from './FilterField.svelte';
+  import { untrack } from 'svelte';
+
+  let { q = '' }: { q?: string } = $props();
+  let text = $state(untrack(() => q));
+  // Coming from search ("See all albums") shows all of them, not the last category.
+  let filter = $state<Filter>(untrack(() => q) ? 'all' : (localStorage.getItem('albums.filter') as Filter) || 'all');
 
   type Filter = 'all' | 'recent' | 'lossless' | 'youtube';
   type Sort = 'artist' | 'title' | 'year' | 'added';
   const sortLabels: Record<Sort, string> = { artist: 'Artist A–Z', title: 'Title A–Z', year: 'Year (newest)', added: 'Recently added' };
 
-  let filter = $state<Filter>((localStorage.getItem('albums.filter') as Filter) || 'all');
+
   let sort = $state<Sort>((localStorage.getItem('albums.sort') as Sort) || 'artist');
   let view = $state<'grid' | 'list'>((localStorage.getItem('albums.view') as 'grid' | 'list') || 'grid');
   let sortOpen = $state(false);
@@ -23,6 +30,8 @@
 
   const shown = $derived.by(() => {
     let list = app.albums.slice();
+    const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length) list = list.filter((a) => { const hay = `${a.title} ${a.artist} ${a.year ?? ''}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
     if (filter === 'lossless') list = list.filter((a) => a.lossless);
     if (filter === 'youtube') list = list.filter((a) => a.fromYoutube);
     if (filter === 'recent') {
@@ -63,10 +72,11 @@
       <div class="overline">My collection</div>
       <h1>Albums</h1>
       {#if stats}
-        <div class="count">{stats.albums} albums · {stats.tracks} tracks · {fmtLong(stats.durationMs)}</div>
+        <div class="count">{#if text}{shown.length} of {stats.albums} albums{:else}{stats.albums} albums · {stats.tracks} tracks · {fmtLong(stats.durationMs)}{/if}</div>
       {/if}
     </div>
     <div class="controls">
+      <FilterField bind:value={text} placeholder="Filter albums" />
       {#each [['all', 'All'], ['recent', 'Recently added'], ['lossless', 'Lossless'], ['youtube', 'From YouTube']] as [k, label]}
         <button class="pill" class:selected={filter === k} onclick={() => (filter = k as Filter)}>{label}</button>
       {/each}
@@ -99,6 +109,9 @@
     <div class="empty">
       {#if app.scan}
         <p>Scanning your music… {app.scan.done} of {app.scan.total} files</p>
+      {:else if text}
+        <p>No albums match “{text}”.</p>
+        <button class="pill" onclick={() => (text = '')}>Clear filter</button>
       {:else if filter === 'youtube'}
         <p>Albums you download from YouTube Music show up here.</p>
         <button class="pill" onclick={() => app.navigate({ page: 'yt' })}>Go to YouTube Music</button>

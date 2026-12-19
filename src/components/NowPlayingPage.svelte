@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { link } from '../lib/links';
   import { FolderOpen } from 'lucide-svelte';
-  import { revealItemInDir, openUrl } from '@tauri-apps/plugin-opener';
+  import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { api, fmtBytes, quality, ytWatchUrl, type Lyrics, type Track, type TrackDetails } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import Cover from './Cover.svelte';
@@ -87,7 +88,7 @@
         {#if t.trackNo}<dt>Track</dt><dd>{t.trackNo}{albumTracks.length ? ` of ${albumTracks.length}` : ''}</dd>{/if}
         {#if t.id > 0}<dt>Plays</dt><dd>{t.playCount}</dd>{/if}
         {#if details}<dt>Size</dt><dd>{fmtBytes(details.fileSize)}</dd>{/if}
-        {#if t.youtubeId}<dt>Source</dt><dd><button class="link" onclick={() => openUrl(ytWatchUrl(t.youtubeId!))}>music.youtube.com</button></dd>{/if}
+        {#if t.youtubeId}<dt>Source</dt><dd><button class="link" use:link={ytWatchUrl(t.youtubeId!)}>music.youtube.com</button></dd>{/if}
         {#if t.id > 0}
         <dt>File</dt>
         <dd class="file">

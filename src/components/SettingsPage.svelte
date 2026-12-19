@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { FolderOpen, RefreshCw, Check, X, Download, ExternalLink, Plus, Trash2, Sparkles, Copy } from 'lucide-svelte';
+  import { link } from '../lib/links';
+  import { FolderOpen, RefreshCw, Check, X, Download, ExternalLink, Plus, Trash2, Copy, Settings2 } from 'lucide-svelte';
   import { addonIcon, addonIconUrl } from '../lib/addonIcons';
   import AddonSetup from './AddonSetup.svelte';
   import { ask } from '@tauri-apps/plugin-dialog';
-  import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
+  import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { open } from '@tauri-apps/plugin-dialog';
   import { api, events, fmtBytes, type YtSettings, type YtStatus, type UpdateCheck } from '../lib/api';
   import { app } from '../lib/app.svelte';
@@ -39,11 +40,6 @@
   let mcp = $state<Awaited<ReturnType<typeof api.mcpStatus>> | null>(null);
   const loadMcp = async () => { mcp = await api.mcpStatus(); };
   $effect(() => { loadMcp(); });
-  async function toggleMcp(on: boolean) {
-    try { await api.mcpSetEnabled(on); } catch (e) { app.notify(String(e)); }
-    await loadMcp();
-    app.assistantOn = !!mcp?.enabled;
-  }
   async function addToClaude() {
     try { const p = await api.mcpAddToClaudeDesktop(); app.notify('Added. Quit and reopen Claude Desktop to use it.'); console.info(p); }
     catch (e) { app.notify(String(e)); }
@@ -85,18 +81,28 @@
     const path = await open({ title: 'Install an addon', multiple: false, directory: false, filters: [{ name: 'ryTunes addon', extensions: ['zip'] }] });
     if (!path || Array.isArray(path)) return;
     addonBusy = true;
-    try { const m = await api.addonInstallFile(path); await app.loadAddons(); app.notify(`Installed ${m.name}`); }
+    try {
+      const m = await api.addonInstallFile(path);
+      if (m.kind === 'builtin') { await api.addonSetEnabled(m.id, true); await loadMcp(); app.assistantOn = !!mcp?.enabled; }
+      await app.loadAddons();
+      app.notify(`Installed ${m.name}`);
+    }
     catch (err) { app.notify(String(err)); }
     finally { addonBusy = false; }
   }
+  let openSettings = $state<string | null>(null);
   async function toggleAddon(id: string, enabled: boolean) {
-    await api.addonSetEnabled(id, enabled);
+    try { await api.addonSetEnabled(id, enabled); } catch (e) { app.notify(String(e)); }
     await app.loadAddons();
+    if (id === 'assistant') { await loadMcp(); app.assistantOn = !!mcp?.enabled; }
   }
   async function removeAddon(id: string, name: string) {
-    if (!(await ask(`Remove the ${name} addon?`, { title: 'Remove addon', kind: 'warning', okLabel: 'Remove' }))) return;
+    const extra = id === 'assistant' ? ' Claude Desktop and Claude Code will lose access to ryTunes. You can add it back with its zip file (Install from file…).' : ' You can add it back with its zip file (Install from file…).';
+    if (!(await ask(`Remove the ${name} addon?${extra}`, { title: 'Remove addon', kind: 'warning', okLabel: 'Remove' }))) return;
     await api.addonRemove(id);
+    if (openSettings === id) openSettings = null;
     await app.loadAddons();
+    if (id === 'assistant') { await loadMcp(); app.assistantOn = false; }
   }
 
   // Updates from GitHub.
@@ -186,7 +192,7 @@
       <div class="notes"><div class="label">What's new in build {upd.latest.build}</div><pre>{upd.latest.notes}</pre></div>
     {/if}
     <div class="links">
-      {#if upd?.latest}<button class="link" onclick={() => openUrl(upd!.latest!.page)}><ExternalLink size={12} /> See all builds on GitHub</button>{/if}
+      {#if upd?.latest}<button class="link" use:link={upd!.latest!.page}><ExternalLink size={12} /> See all builds on GitHub</button>{/if}
       <button class="link" onclick={async () => { const f = await api.logFile(); if (f) revealItemInDir(f); else app.notify('No log file yet'); }}><FolderOpen size={12} /> Show log file</button>
     </div>
   </section>
@@ -203,7 +209,7 @@
           <form class="lbform" onsubmit={(e) => { e.preventDefault(); connectLb(); }}>
             <input type="password" autocomplete="off" placeholder="ListenBrainz user token" bind:value={lbToken} />
             <button class="pill small selected" type="submit" disabled={!lbToken.trim() || lbBusy}>{lbBusy ? 'Checking…' : 'Connect'}</button>
-            <button class="pill small" type="button" onclick={() => openUrl('https://listenbrainz.org/settings/')}><ExternalLink size={12} /> Get your token</button>
+            <button class="pill small" type="button" use:link={'https://listenbrainz.org/settings/'}><ExternalLink size={12} /> Get your token</button>
           </form>
         {/if}
       </div>
@@ -222,41 +228,45 @@
     {#each app.addons as a (a.manifest.id)}
       {@const Icon = addonIcon(a.manifest.icon)}
       {@const url = addonIconUrl(a.manifest.icon)}
-      <div class="field">
+      {@const isAssistant = a.manifest.id === 'assistant'}
+      {@const configurable = isAssistant || (a.manifest.kind === 'script' && (a.manifest.settings.length || a.manifest.help || a.manifest.actions.length || a.manifest.links.length))}
+      <div class="field addonrow">
         <div class="addon">
-          <span class="aicon">{#if url}<img src={url} alt="" />{:else if Icon}<Icon size={18} />{/if}</span>
-          <div>
-            <div class="label">{a.manifest.name} <span class="ver">{a.manifest.builtin ? 'built in' : `v${a.manifest.version}`}</span></div>
-            <div class="value">{a.manifest.description}{#if a.manifestUrl && !a.manifestUrl.startsWith('zip:')}<br /><span class="src">{a.manifestUrl}</span>{/if}</div>
-            {#if a.manifest.kind === 'script' && a.enabled && (a.manifest.settings.length || a.manifest.help)}
-              <AddonSetup manifest={a.manifest} />
-            {/if}
+          <span class="aicon" class:claude={isAssistant}>{#if url}<img src={url} alt="" />{:else if Icon}<Icon size={18} />{/if}</span>
+          <div class="ainfo">
+            <div class="label">{a.manifest.name} <span class="ver">{isAssistant ? 'MCP · built into ryTunes' : `v${a.manifest.version}`}</span></div>
+            <div class="value oneline">{a.manifest.description}</div>
           </div>
         </div>
         <div class="row">
           <label class="check"><input type="checkbox" checked={a.enabled} onchange={(e) => toggleAddon(a.manifest.id, (e.currentTarget as HTMLInputElement).checked)} /> On</label>
-          {#if !a.manifest.builtin}<button class="icon-btn" title="Remove" onclick={() => removeAddon(a.manifest.id, a.manifest.name)}><Trash2 size={15} /></button>{/if}
+          {#if configurable}
+            <button class="icon-btn" class:on={openSettings === a.manifest.id} title="Settings" onclick={() => (openSettings = openSettings === a.manifest.id ? null : a.manifest.id)}><Settings2 size={15} /></button>
+          {/if}
+          <button class="icon-btn" title="Remove" onclick={() => removeAddon(a.manifest.id, a.manifest.name)}><Trash2 size={15} /></button>
         </div>
       </div>
-    {/each}
-    <div class="field mcp">
-      <div class="addon">
-        <span class="aicon claude"><Sparkles size={18} /></span>
-        <div>
-          <div class="label">Claude assistant <span class="ver">MCP · built in</span></div>
-          <div class="value">Ask Claude for playlists and recommendations from your listening and YouTube Music, e.g. “make a playlist of avant-garde synth music in the style of Caterina Barbieri”. Claude can read your library and listening history, search YouTube Music, and make, fill and play playlists here.</div>
-          {#if mcp?.enabled}
-            <div class="mcpsteps">
-              <div class="step">
-                {#if mcp.claudeDesktopConfigured}<span class="okline"><Check size={13} /> Added to Claude Desktop. Quit and reopen Claude Desktop if it was open, then ask away.</span>
-                {:else}<button class="pill small selected" onclick={addToClaude}>Add to Claude Desktop</button> <span class="src">adds ryTunes to {mcp.claudeDesktopConfig ?? 'its settings'}</span>{/if}
+      {#if openSettings === a.manifest.id}
+        <div class="asettings">
+          {#if isAssistant}
+            <p class="src">Ask Claude for playlists and recommendations, e.g. “make a playlist of avant-garde synth music in the style of Caterina Barbieri”. Claude can read your library and listening history, search YouTube Music, and make, fill and play playlists here. Its playlists go under Playlists → Made by Claude and stream until you press Keep.</p>
+            {#if !mcp?.enabled}
+              <p class="src">Switch it on to connect Claude Desktop or Claude Code.</p>
+            {:else}
+              <div class="mcpsteps">
+                <div class="step">
+                  {#if mcp.claudeDesktopConfigured}<span class="okline"><Check size={13} /> Added to Claude Desktop. Quit and reopen Claude Desktop if it was open, then ask away.</span>
+                  {:else}<button class="pill small selected" onclick={addToClaude}>Add to Claude Desktop</button> <span class="src">adds ryTunes to {mcp.claudeDesktopConfig ?? 'its settings'}</span>{/if}
+                </div>
+                {#if claudeCode}
+                  <div class="step"><span class="src">Claude Code:</span> <code>{claudeCode}</code>
+                    <button class="icon-btn" title="Copy" onclick={() => { navigator.clipboard.writeText(claudeCode); app.notify('Copied'); }}><Copy size={13} /></button></div>
+                {/if}
               </div>
-              {#if claudeCode}
-                <div class="step"><span class="src">Claude Code:</span> <code>{claudeCode}</code>
-                  <button class="icon-btn" title="Copy" onclick={() => { navigator.clipboard.writeText(claudeCode); app.notify('Copied'); }}><Copy size={13} /></button></div>
-              {/if}
+            {/if}
+            <div class="mcpsteps">
               <div class="step assist">
-                <span class="src">Assistant page uses:</span>
+                <span class="src">The Assistant page uses:</span>
                 <label class="check"><input type="radio" name="engine" checked={aSetup?.engine === 'claude-code'} disabled={!aSetup?.claudeCode} onchange={() => setEngine('claude-code')} /> Claude Code {aSetup?.claudeCode ? '(your Claude plan)' : '(not installed)'}</label>
                 <label class="check"><input type="radio" name="engine" checked={aSetup?.engine === 'api'} disabled={!aSetup?.hasApiKey} onchange={() => setEngine('api')} /> Anthropic API key {aSetup?.hasApiKey ? '' : '(none saved)'}</label>
               </div>
@@ -265,15 +275,16 @@
                 <button class="pill small" type="submit" disabled={!apiKey.trim()}>Save</button>
                 {#if aSetup?.hasApiKey}<button class="pill small" type="button" onclick={removeApiKey}>Remove</button>{/if}
               </form>
-              <div class="src">ryTunes opens by itself when Claude needs it. Claude’s playlists go under Playlists → Made by Claude and stream from YouTube Music; nothing is downloaded until you press Keep. Claude can also find missing album art and suggest library fixes that you review before anything changes.</div>
             </div>
+          {:else if !a.enabled}
+            <p class="src">Switch {a.manifest.name} on to change its settings.</p>
+          {:else}
+            <AddonSetup manifest={a.manifest} />
           {/if}
+          {#if a.manifestUrl && !a.manifestUrl.startsWith('zip:')}<p class="src">From {a.manifestUrl}</p>{/if}
         </div>
-      </div>
-      <div class="row">
-        <label class="check"><input type="checkbox" checked={!!mcp?.enabled} onchange={(e) => toggleMcp((e.currentTarget as HTMLInputElement).checked)} /> On</label>
-      </div>
-    </div>
+      {/if}
+    {/each}
     <form class="addform" onsubmit={installAddon}>
       <input placeholder="Add an addon by its manifest address (https://…/manifest.json)" bind:value={addonUrl} />
       <button class="pill" type="submit" disabled={!addonUrl.trim() || addonBusy}><Plus size={15} /> {addonBusy ? 'Adding…' : 'Add'}</button>
@@ -442,4 +453,9 @@
   .link:hover { color: #fff; }
   .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
   .check input { accent-color: var(--accent); width: 16px; height: 16px; }
+  .addonrow { align-items: center; }
+  .ainfo { min-width: 0; }
+  .oneline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 640px; }
+  .icon-btn.on { color: #fff; background: var(--bg-control-active); }
+  .asettings { margin: -6px 0 14px 42px; padding: 12px 14px; border-radius: 10px; background: var(--bg-input); display: flex; flex-direction: column; gap: 8px; }
 </style>

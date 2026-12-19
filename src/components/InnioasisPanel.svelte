@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { link } from '../lib/links';
   import { untrack } from 'svelte';
   import { Cpu, Download, ExternalLink, FolderOpen, LoaderCircle, RotateCw, TriangleAlert, ChevronDown } from 'lucide-svelte';
   import { open } from '@tauri-apps/plugin-dialog';
-  import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
+  import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { api, events, fmtBytes, type FirmwarePackage, type FirmwareRelease, type InnioasisDetected, type InnioasisSetup } from '../lib/api';
   import { app } from '../lib/app.svelte';
 
@@ -91,9 +92,9 @@
   const official = $derived(packages?.filter((p) => p.official) ?? []);
   const community = $derived(packages?.filter((p) => !p.official) ?? []);
   const status = $derived(
-    detected.state === 'flash' ? { text: 'Connected while switched off: ready to install', on: true }
-    : detected.state === 'on' ? { text: 'Connected', on: true }
-    : { text: 'Not connected', on: false },
+    detected.state === 'flash' ? { text: 'Plugged in while switched off: ready to install', on: true }
+    : detected.state === 'on' ? { text: 'Switched on and plugged in', on: true }
+    : { text: 'Firmware for your player, ready when you plug it in', on: false },
   );
 </script>
 
@@ -112,7 +113,7 @@
           <div class="sub">Install it from Innioasis Updater</div>
         {/if}
       </div>
-      <button class="icon-btn" title="Project page" onclick={() => openUrl(p.homepage)}><ExternalLink size={14} /></button>
+      <button class="icon-btn" title="Project page" use:link={p.homepage}><ExternalLink size={14} /></button>
     </div>
 
     {#if p.description}<p class="desc">{p.description}</p>{/if}
@@ -138,7 +139,7 @@
         {#if r.notes}
           <button class="pill small ghost" onclick={() => (openNotes[p.repo + r.tag] = !openNotes[p.repo + r.tag])}>What's new <ChevronDown size={12} /></button>
         {/if}
-        {#if p.postInstall}<button class="pill small ghost" onclick={() => openUrl(p.postInstall!)}>After installing</button>{/if}
+        {#if p.postInstall}<button class="pill small ghost" use:link={p.postInstall!}>After installing</button>{/if}
       </div>
       {#if b === 'download'}
         <div class="bar"><span style:width="{pr?.total ? Math.round((pr.done / pr.total) * 100) : 0}%"></span></div>
@@ -157,7 +158,7 @@
   <div class="head">
     <div class="dev-ico" class:on={status.on}><Cpu size={22} /></div>
     <div class="htext">
-      <h2>Innioasis {model}</h2>
+      <h2>{status.on ? `Innioasis ${model} connected` : `No Innioasis ${model} connected`}</h2>
       <div class="st"><span class="dot" class:on={status.on}></span>{status.text}{#if detected.usb} <span class="usb">USB {detected.usb}</span>{/if}</div>
     </div>
     <div class="seg">
@@ -179,7 +180,7 @@
       <div class="need">
         <TriangleAlert size={15} />
         <span>ryTunes finds and downloads firmware; <b>Innioasis Updater</b> puts it on the player (it has the MediaTek flashing tools and drivers). Get it once, then installs here open it for you.</span>
-        <button class="pill small selected" onclick={() => openUrl(setup!.updaterPage)}><ExternalLink size={12} /> Get Innioasis Updater</button>
+        <button class="pill small selected" use:link={setup!.updaterPage}><ExternalLink size={12} /> Get Innioasis Updater</button>
         <button class="pill small" onclick={locateUpdater}>Locate…</button>
       </div>
     {/if}

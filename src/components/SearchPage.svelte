@@ -175,11 +175,11 @@
         </div>
       {/if}
       {#if lib.albums.length}
-        <h3>Albums</h3>
+        <div class="subhead"><h3>Albums</h3><button class="pill small" onclick={() => app.navigate({ page: 'albums', q })}>See all albums</button></div>
         <AlbumGrid albums={lib.albums} min={150} />
       {/if}
       {#if lib.tracks.length}
-        <h3>Songs</h3>
+        <div class="subhead"><h3>Songs</h3><button class="pill small" onclick={() => app.navigate({ page: 'tracks', q })}>See all tracks</button></div>
         <TrackTable tracks={lib.tracks} thumbs numbering="position" columns={['index', 'title', 'artist', 'album', 'heart', 'time']}
                     onplay={(list, i) => api.playTracks(list.map((t) => t.id), i)} />
       {/if}
@@ -196,9 +196,12 @@
     {:else if !yt}
       <p class="muted">{ytLoading ? 'Searching YouTube Music…' : ''}</p>
     {:else}
-      {#if yt.songs.length}<YtSongTable tracks={yt.songs.slice(0, 10)} />{/if}
+      {#if yt.songs.length}
+        <div class="subhead"><h3>Songs</h3>{#if yt.songs.length > 10}<button class="pill small" onclick={() => app.navigate({ page: 'yt', q, tab: 'songs' })}>See all tracks</button>{/if}</div>
+        <YtSongTable tracks={yt.songs.slice(0, 10)} />
+      {/if}
       {#if yt.albums.length}
-        <h3>Albums</h3>
+        <div class="subhead"><h3>Albums</h3>{#if yt.albums.length > 12}<button class="pill small" onclick={() => app.navigate({ page: 'yt', q, tab: 'albums' })}>See all albums</button>{/if}</div>
         <div class="grid">
           {#each yt.albums.slice(0, 12) as a (a.browseId)}
             <div class="card" role="button" tabindex="0" onclick={() => app.navigate({ page: 'ytAlbum', id: a.browseId })}
@@ -269,4 +272,7 @@
   .card:hover .fab { opacity: 1; }
   .card .t { font-size: 14px; font-weight: 600; margin-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .card .m { font-size: 12px; color: var(--text-tertiary); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .subhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .subhead h3 { margin-bottom: 10px; }
+  .subhead .pill { margin-top: 8px; }
 </style>

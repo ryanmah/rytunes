@@ -70,6 +70,14 @@ pub fn install_zip(zip_path: &Path) -> Result<Manifest> {
     let mut text = String::new();
     zip.by_name(&manifest_name)?.read_to_string(&mut text)?;
     let m: Manifest = serde_json::from_str(&text).map_err(|e| anyhow!("Its manifest.json can't be read: {e}"))?;
+    // A built-in feature's addon carries no script: installing it turns the
+    // feature on.
+    if m.kind == "builtin" {
+        if !BUILTIN_FEATURES.contains(&m.id.as_str()) {
+            bail!("ryTunes doesn't have a built-in {} to turn on.", m.name);
+        }
+        return Ok(m);
+    }
     let m = validate(m)?;
     let staging = root()?.join(format!(".installing-{}", m.id));
     let _ = std::fs::remove_dir_all(&staging);
@@ -93,6 +101,31 @@ pub fn install_zip(zip_path: &Path) -> Result<Manifest> {
     }
     if !staging.join(&m.main).is_file() {
         bail!("The addon's script ({}) is missing from the zip.", m.main);
+    }
+    stop(&m.id);
+    let dir = addon_dir(&m.id)?;
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::rename(&staging, &dir)?;
+    Ok(m)
+}
+
+/// Features inside ryTunes that are packaged as addons you can remove and
+/// add back (the assistant runs the server Claude connects to, so its code
+/// stays in the app).
+pub const BUILTIN_FEATURES: &[&str] = &["assistant"];
+
+/// Installs an addon shipped with ryTunes from its files.
+pub fn install_files(files: &[(&str, &[u8])]) -> Result<Manifest> {
+    let manifest = files.iter().find(|(n, _)| *n == "manifest.json").ok_or_else(|| anyhow!("no manifest.json"))?;
+    let m = validate(serde_json::from_slice(manifest.1)?)?;
+    let staging = root()?.join(format!(".installing-{}", m.id));
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging)?;
+    for (name, bytes) in files {
+        if name.contains("..") || name.contains('/') || name.contains('\\') {
+            bail!("bad file name {name}");
+        }
+        std::fs::write(staging.join(name), bytes)?;
     }
     stop(&m.id);
     let dir = addon_dir(&m.id)?;

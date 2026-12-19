@@ -77,6 +77,12 @@ pub fn detect() -> Detected {
     let mut found: Option<Detected> = None;
     for d in list.filter(|d| d.vendor_id() == MEDIATEK) {
         let flash = FLASH_PIDS.contains(&d.product_id());
+        // MediaTek also makes the Wi-Fi/Bluetooth chips inside many laptops,
+        // on USB with the same vendor id. A player running its software shows
+        // up as storage, MTP or ADB (or with MediaTek's stock serial).
+        if !flash && !looks_like_player(&d) {
+            continue;
+        }
         let this = Detected {
             state: if flash { "flash" } else { "on" }.into(),
             usb: format!("{:04X}:{:04X}", d.vendor_id(), d.product_id()),
@@ -88,6 +94,25 @@ pub fn detect() -> Detected {
         }
     }
     found.unwrap_or(Detected { state: "none".into(), ..Default::default() })
+}
+
+fn looks_like_player(d: &nusb::DeviceInfo) -> bool {
+    if d.serial_number() == Some("0123456789ABCDEF") {
+        return true;
+    }
+    if d.class() == 0xE0 {
+        return false; // wireless controller (Bluetooth)
+    }
+    d.interfaces().any(|i| {
+        let mtp = i.interface_string().is_some_and(|s| s.eq_ignore_ascii_case("MTP"));
+        match (i.class(), i.subclass(), i.protocol()) {
+            (0x08, _, _) => true,          // USB storage
+            (0x06, 0x01, 0x01) => true,    // MTP / PTP
+            (0xFF, 0x42, 0x01) => true,    // ADB
+            (0xFF, _, _) => mtp,
+            _ => false,
+        }
+    })
 }
 
 // ---- Catalogue -------------------------------------------------------------

@@ -1421,11 +1421,53 @@ fn disabled_builtins(lib: &Library) -> Vec<String> {
     lib.setting(ADDONS_OFF_KEY).and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default()
 }
 
+const ASSISTANT_REMOVED_KEY: &str = "assistant_removed";
+const BUNDLED_KEY: &str = "bundled_addons";
+
+fn assistant_manifest() -> addons::Manifest {
+    let mut m: addons::Manifest = serde_json::from_str(include_str!("../../addons/assistant/manifest.json")).expect("assistant manifest");
+    m.builtin = true;
+    m
+}
+
+/// Addons that come with ryTunes (NTS) are installed once, like any zip
+/// addon, so they can be removed for good. NTS used to be built in: whether
+/// it was switched on carries over.
+fn install_bundled(app: &AppHandle) {
+    const NTS: &[(&str, &[u8])] = &[("manifest.json", include_bytes!("../../addons/nts/manifest.json")), ("main.js", include_bytes!("../../addons/nts/main.js"))];
+    let state = app.state::<AppState>();
+    let lib = state.library.lock();
+    let mut done: Vec<String> = lib.setting(BUNDLED_KEY).and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
+    for (id, files) in [("nts", NTS)] {
+        if done.iter().any(|d| d == id) {
+            continue;
+        }
+        let mut list = installed_addons(&lib);
+        if !list.iter().any(|a| a.manifest.id == id) {
+            match addons::script::install_files(files) {
+                Ok(m) => {
+                    let enabled = !disabled_builtins(&lib).iter().any(|x| x == id);
+                    list.push(addons::Installed { manifest_url: format!("zip:{id}"), manifest: m, enabled });
+                    let _ = lib.set_setting(ADDONS_KEY, &serde_json::to_string(&list).unwrap_or_default());
+                }
+                Err(e) => {
+                    log::warn!("couldn't install the bundled {id} addon: {e:#}");
+                    continue;
+                }
+            }
+        }
+        done.push(id.to_string());
+    }
+    let _ = lib.set_setting(BUNDLED_KEY, &serde_json::to_string(&done).unwrap_or_default());
+}
+
 #[tauri::command]
 async fn addons_list(state: State<'_, AppState>) -> Res<Vec<addons::AddonInfo>> {
     let lib = state.library.lock();
-    let off = disabled_builtins(&lib);
-    let mut out = vec![addons::AddonInfo { enabled: !off.contains(&"nts".to_string()), manifest: addons::nts::manifest(), manifest_url: String::new() }];
+    let mut out = vec![];
+    if lib.setting(ASSISTANT_REMOVED_KEY).as_deref() != Some("1") {
+        out.push(addons::AddonInfo { enabled: lib.setting(mcp::SETTING_KEY).as_deref() == Some("1"), manifest: assistant_manifest(), manifest_url: String::new() });
+    }
     out.extend(installed_addons(&lib).into_iter().map(|a| addons::AddonInfo { manifest: a.manifest, enabled: a.enabled, manifest_url: a.manifest_url }));
     Ok(out)
 }
@@ -1436,8 +1478,8 @@ async fn addon_install(state: State<'_, AppState>, url: String) -> Res<addons::M
     let m = addons::fetch_manifest(&url).await.map_err(|e| format!("{e:#}"))?;
     let lib = state.library.lock();
     let mut list = installed_addons(&lib);
-    if m.id == "nts" {
-        return Err("NTS is built in.".into());
+    if m.kind == "builtin" {
+        return Err("That addon can only be installed from its zip file.".into());
     }
     list.retain(|a| a.manifest.id != m.id);
     list.push(addons::Installed { manifest_url: url, manifest: m.clone(), enabled: true });
@@ -1450,11 +1492,12 @@ async fn addon_install(state: State<'_, AppState>, url: String) -> Res<addons::M
 async fn addon_install_file(state: State<'_, AppState>, path: String) -> Res<addons::Manifest> {
     let p = PathBuf::from(&path);
     let m = tauri::async_runtime::spawn_blocking(move || addons::script::install_zip(&p)).await.map_err(err)?.map_err(|e| format!("{e:#}"))?;
-    if m.id == "nts" {
-        addons::script::uninstall("nts");
-        return Err("NTS is built in.".into());
-    }
     let lib = state.library.lock();
+    if m.kind == "builtin" {
+        // Adds the built-in feature back; it's switched on from its row.
+        lib.set_setting(ASSISTANT_REMOVED_KEY, "0").map_err(err)?;
+        return Ok(m);
+    }
     let mut list = installed_addons(&lib);
     // An update keeps the addon's place and whether it's on.
     let new = addons::Installed { manifest_url: format!("zip:{}", m.id), manifest: m.clone(), enabled: true };
@@ -1519,6 +1562,12 @@ async fn addon_action(state: State<'_, AppState>, id: String, action: String) ->
 
 #[tauri::command]
 async fn addon_remove(state: State<'_, AppState>, id: String) -> Res<()> {
+    if id == "assistant" {
+        let lib = state.library.lock();
+        lib.set_setting(mcp::SETTING_KEY, "0").map_err(err)?;
+        mcp::stop();
+        return lib.set_setting(ASSISTANT_REMOVED_KEY, "1").map_err(err);
+    }
     let removed = {
         let lib = state.library.lock();
         let mut list = installed_addons(&lib);
@@ -1534,16 +1583,11 @@ async fn addon_remove(state: State<'_, AppState>, id: String) -> Res<()> {
 }
 
 #[tauri::command]
-async fn addon_set_enabled(state: State<'_, AppState>, id: String, enabled: bool) -> Res<()> {
-    let lib = state.library.lock();
-    if id == "nts" {
-        let mut off = disabled_builtins(&lib);
-        off.retain(|x| x != &id);
-        if !enabled {
-            off.push(id);
-        }
-        return lib.set_setting(ADDONS_OFF_KEY, &serde_json::to_string(&off).map_err(err)?).map_err(err);
+async fn addon_set_enabled(app: AppHandle, state: State<'_, AppState>, id: String, enabled: bool) -> Res<()> {
+    if id == "assistant" {
+        return mcp_set_enabled(app, state, enabled).await;
     }
+    let lib = state.library.lock();
     let mut list = installed_addons(&lib);
     for a in &mut list {
         if a.manifest.id == id {
@@ -1556,13 +1600,7 @@ async fn addon_set_enabled(state: State<'_, AppState>, id: String, enabled: bool
 /// One of an addon's pages: `kind` is "home", "browse" (arg = page id) or "search" (arg = query).
 #[tauri::command]
 async fn addon_page(state: State<'_, AppState>, id: String, kind: String, arg: String) -> Res<addons::Page> {
-    let r = if id == "nts" {
-        match kind.as_str() {
-            "home" => addons::nts::home(&state.nts).await,
-            "search" => addons::nts::search(&state.nts, &arg).await,
-            _ => addons::nts::browse(&state.nts, &arg).await,
-        }
-    } else {
+    let r = {
         let m = installed_addons(&state.library.lock()).into_iter().find(|a| a.manifest.id == id).map(|a| a.manifest).ok_or("That addon isn't installed.")?;
         if m.kind == "script" {
             let (func, args) = match kind.as_str() {
@@ -2310,6 +2348,7 @@ pub fn run() {
                 syncing: Arc::new(AtomicBool::new(false)),
                 downloader: Downloader::new(Arc::new(AppHost { app: app.handle().clone() })),
             });
+            install_bundled(app.handle());
 
             // A YouTube Music session saved by an earlier sign-in.
             {

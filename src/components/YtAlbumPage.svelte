@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { link } from '../lib/links';
   import { Play, Shuffle, Download, ExternalLink, RotateCw, Check } from 'lucide-svelte';
-  import { openUrl } from '@tauri-apps/plugin-opener';
   import { api, fmtLong, joinArtists, ytBrowseUrl, type YtAlbum } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { downloadAlbum } from '../lib/menus';
@@ -63,7 +63,7 @@
             <button class="btn-secondary" disabled={!a.tracks.length || inLib === a.tracks.length} onclick={() => playlist ? downloadPlaylist(a) : downloadAlbum(a.browseId, a.title)}>
               <Download size={16} /> {inLib === a.tracks.length && inLib ? 'In library' : inLib ? 'Download the rest' : playlist ? 'Download all' : 'Download album'}
             </button>
-            <button class="btn-round" title="Open on music.youtube.com" onclick={() => openUrl(ytBrowseUrl(a.browseId))}><ExternalLink size={17} /></button>
+            <button class="btn-round" title="Open on music.youtube.com" use:link={ytBrowseUrl(a.browseId)}><ExternalLink size={17} /></button>
           </div>
         </div>
       </div>

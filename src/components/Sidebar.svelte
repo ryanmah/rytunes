@@ -20,7 +20,7 @@
       { name: 'Radio', icon: Radio, route: { page: 'radio' } },
       { name: 'Podcasts', icon: Podcast, route: { page: 'podcasts' } },
       ...(app.assistantOn ? [{ name: 'Assistant', icon: Sparkles, route: { page: 'assistant' } as Route }] : []),
-      ...app.addons.filter((a) => a.enabled).map((a) => ({
+      ...app.addons.filter((a) => a.enabled && a.manifest.kind !== 'builtin').map((a) => ({
         name: a.manifest.name, icon: addonIcon(a.manifest.icon), iconUrl: addonIconUrl(a.manifest.icon),
         route: { page: 'addon', id: a.manifest.id } as Route,
       })),

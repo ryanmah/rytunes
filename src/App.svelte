@@ -101,11 +101,11 @@
         {:else if app.route.page === 'devices'}
           <DevicesPage />
         {:else if app.route.page === 'albums'}
-          <AlbumsPage />
+          {#key app.route.q}<AlbumsPage q={app.route.q} />{/key}
         {:else if app.route.page === 'album'}
           {#key app.route.id}<AlbumPage id={app.route.id} />{/key}
         {:else if app.route.page === 'tracks'}
-          <TracksPage />
+          {#key app.route.q}<TracksPage q={app.route.q} />{/key}
         {:else if app.route.page === 'artists'}
           <ArtistsPage name={app.route.name} />
         {:else if app.route.page === 'artist'}

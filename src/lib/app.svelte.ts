@@ -11,9 +11,9 @@ export type Route =
   | { page: 'devices' }
   | { page: 'assistant' }
   | { page: 'addon'; id: string; browse?: string; q?: string }
-  | { page: 'albums' }
+  | { page: 'albums'; q?: string }
   | { page: 'album'; id: string }
-  | { page: 'tracks' }
+  | { page: 'tracks'; q?: string }
   | { page: 'artists'; name?: string }
   | { page: 'artist'; name: string }
   | { page: 'nowPlaying'; tab?: 'lyrics' | 'next' | 'album' }

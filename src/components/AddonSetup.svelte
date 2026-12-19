@@ -1,8 +1,8 @@
 <script lang="ts">
+  import { link } from '../lib/links';
   // Settings for a zip addon: its fields (client ids, accounts…), action
   // buttons (Sign in…), status and help.
   import { ExternalLink, LoaderCircle, Check } from 'lucide-svelte';
-  import { openUrl } from '@tauri-apps/plugin-opener';
   import { untrack } from 'svelte';
   import { api, type AddonManifest } from '../lib/api';
   import { app } from '../lib/app.svelte';
@@ -54,7 +54,7 @@
   {#if manifest.links.length}
     <div class="links">
       {#each manifest.links as l (l.url)}
-        {#if l.url.startsWith('https://')}<button class="pill small" onclick={() => openUrl(l.url)}><ExternalLink size={12} /> {l.label}</button>{/if}
+        {#if l.url.startsWith('https://')}<button class="pill small" use:link={l.url}><ExternalLink size={12} /> {l.label}</button>{/if}
       {/each}
     </div>
   {/if}
@@ -86,6 +86,15 @@
       </div>
       {#if busy === 'signIn'}<p class="fh">Finish signing in in the window or browser that opened, then come back here.</p>{:else if busy === 'signInCode'}<p class="fh">Approve ryTunes on the page that opened in your browser; this finishes by itself.</p>{/if}
     </form>
+  {:else if manifest.actions.length}
+    <div class="row">
+      {#each manifest.actions as a (a.id)}
+        <button class="pill small" type="button" disabled={!!busy} onclick={() => run(a.id)}>
+          {#if busy === a.id}<LoaderCircle size={12} class="spin" />{/if} {a.label}
+        </button>
+      {/each}
+      {#if status}<span class="status">{status}</span>{/if}
+    </div>
   {/if}
 </div>
 

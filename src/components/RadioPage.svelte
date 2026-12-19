@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { link } from '../lib/links';
   import { Search, X, RotateCw, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-svelte';
   import { api, type Station } from '../lib/api';
   import { app } from '../lib/app.svelte';
@@ -129,7 +130,7 @@
       <h2>Popular worldwide <button class="icon-btn small" title="Refresh" onclick={() => loadDiscover(true)}><RotateCw size={13} /></button></h2>
       <div class="grid">{#each discover.world.slice(0, 18) as s (s.uuid)}<StationCard station={s} />{/each}</div>
     {/if}
-    <p class="credit">Stations from the community-run <button class="link" onclick={() => import('@tauri-apps/plugin-opener').then((o) => o.openUrl('https://www.radio-browser.info'))}>Radio Browser</button> directory.</p>
+    <p class="credit">Stations from the community-run <button class="link" use:link={'https://www.radio-browser.info'}>Radio Browser</button> directory.</p>
   {/if}
 </div>
 
