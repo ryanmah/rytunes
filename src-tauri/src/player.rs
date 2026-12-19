@@ -553,6 +553,21 @@ impl Engine {
                 }
             }
         }
+        // Opus needs its own decoder (see opus.rs).
+        if crate::opus::is_opus(std::path::Path::new(&path)) {
+            match crate::opus::OpusSource::open(std::path::Path::new(&path)) {
+                Ok(source) => {
+                    log::info!("playing Opus: {} ({} Hz, {} ch)", track.title, rodio::Source::sample_rate(&source), rodio::Source::channels(&source));
+                    self.start(source, i, &track)
+                }
+                Err(e) => {
+                    let e = format!("Can't decode {}: {e}", track.title);
+                    log::warn!("{e}");
+                    self.state.error = Some(e);
+                }
+            }
+            return;
+        }
         let result = File::open(&path)
             .map_err(|e| format!("Can't open {path}: {e}"))
             .and_then(|f| rodio::Decoder::try_from(f).map_err(|e| format!("Can't decode {}: {e}", track.title)));

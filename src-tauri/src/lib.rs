@@ -10,6 +10,7 @@ mod mcp;
 mod assistant;
 mod library;
 mod nts;
+mod opus;
 mod player;
 mod podcasts;
 mod radio;
