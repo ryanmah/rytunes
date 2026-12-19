@@ -130,8 +130,12 @@ const full = (t) => (t.version ? `${t.title} (${t.version})` : t.title);
 const year = (a) => (a && (a.release_date_original || a.released_at) ? parseInt(String(a.release_date_original || new Date(a.released_at * 1000).toISOString()).slice(0, 4), 10) : null);
 const hires = (a) => (a && a.maximum_bit_depth > 16 ? `${a.maximum_bit_depth}-bit/${a.maximum_sampling_rate} kHz` : "");
 
+// Whether streamed (not bought) songs may be downloaded.
+const streamDownloads = () => (host.settings().downloads || "Anything I can stream") === "Anything I can stream";
+
 function trackItem(t, album, bought) {
   album = t.album || album || {};
+  const canDownload = t.streamable !== false && (bought || streamDownloads());
   const artist = (t.performer && t.performer.name) || (album.artist && album.artist.name) || "";
   return {
     id: String(t.id),
@@ -139,8 +143,9 @@ function trackItem(t, album, bought) {
     subtitle: [artist, album.title, hires(album)].filter(Boolean).join(" · "),
     image: cover(album),
     duration: t.duration || 0,
-    play: t.streamable === false ? null : { via: "resolve", url: String(t.id) },
-    download: !!bought,
+    // "b:" marks a bought song: its download uses Qobuz's download intent.
+    play: t.streamable === false ? null : { via: "resolve", url: (bought ? "b:" : "") + t.id },
+    download: canDownload,
     meta: {
       artist,
       album: album.title || "",
@@ -197,7 +202,7 @@ function albumPage(key, bought) {
     subtitle: [a.artist && a.artist.name, year(a), hires(a), `${a.tracks_count} songs`].filter(Boolean).join(" · "),
     description: (a.description || "").replace(/<[^>]+>/g, "").slice(0, 600),
     image: cover(a),
-    downloadable: bought,
+    downloadable: bought || streamDownloads(),
     sections: [
       { title: "", layout: "rows", items: (a.tracks ? a.tracks.items : []).map((t) => trackItem(t, a, bought)) },
       ...(a.artist ? [{ title: "", layout: "rows", items: [{ id: "artist", title: `More by ${a.artist.name}`, browse: `artist:${a.artist.id}` }] }] : []),
@@ -212,7 +217,7 @@ function browse(id) {
     if (kind === "bought") return albumPage(key, true);
     if (kind === "favtracks") {
       const r = call("favorite/getUserFavorites", { type: "tracks", limit: 100, offset });
-      return { title: "Favourite songs", sections: [{ title: "", layout: "rows", items: r.tracks.items.map((t) => trackItem(t)), more: moreOf(r.tracks, "favtracks", "", offset, 100), moreLabel: "Load more" }] };
+      return { title: "Favourite songs", downloadable: streamDownloads(), sections: [{ title: "", layout: "rows", items: r.tracks.items.map((t) => trackItem(t)), more: moreOf(r.tracks, "favtracks", "", offset, 100), moreLabel: "Load more" }] };
     }
     if (kind === "favalbums") {
       const r = call("favorite/getUserFavorites", { type: "albums", limit: 100, offset });
@@ -221,7 +226,7 @@ function browse(id) {
     if (kind === "playlist") {
       const p = call("playlist/get", { playlist_id: key, extra: "tracks", limit: 500, offset });
       const sec = { title: offset ? "" : "Songs", layout: "rows", items: p.tracks.items.map((t) => trackItem(t)), more: moreOf(p.tracks, "playlist", key, offset, 500), moreLabel: "Load more" };
-      return { title: p.name, subtitle: [p.owner && p.owner.name, `${p.tracks_count} songs`].filter(Boolean).join(" · "), description: p.description || "", image: (p.images300 && p.images300[0]) || "", sections: [sec] };
+      return { title: p.name, downloadable: streamDownloads(), subtitle: [p.owner && p.owner.name, `${p.tracks_count} songs`].filter(Boolean).join(" · "), description: p.description || "", image: (p.images300 && p.images300[0]) || "", sections: [sec] };
     }
     if (kind === "artist") {
       const a = call("artist/get", { artist_id: key, extra: "albums", limit: 100, offset });
@@ -247,8 +252,12 @@ function search(q) {
 
 function resolve(id, intent) {
   if (!host.storage.get("token")) throw new Error("Sign in to Qobuz in Settings → Addons first.");
+  const bought = id.startsWith("b:");
+  id = id.replace(/^b:/, "");
+  if (intent === "download" && !bought && !streamDownloads()) throw new Error("Downloading streamed songs is off in Settings → Addons → Qobuz.");
   const format = QUALITY[host.settings().quality] || 27;
-  const r = fileUrl(id, format, intent === "download" ? "download" : "stream", secret());
+  // Streamed songs download through the same request a stream uses.
+  const r = fileUrl(id, format, intent === "download" && bought ? "download" : "stream", secret());
   if (r.status === 400) { host.storage.remove("secret"); throw new Error("Qobuz refused the request signature; try again (ryTunes will look for a new key)."); }
   if (r.status === 401) throw new Error("Your Qobuz session ended; sign in again in Settings → Addons.");
   if (r.status >= 300 || !r.json.url) throw new Error(r.json.message || "Qobuz didn't give an address for this song.");

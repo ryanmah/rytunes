@@ -1349,8 +1349,12 @@ async fn addon_install_file(state: State<'_, AppState>, path: String) -> Res<add
     }
     let lib = state.library.lock();
     let mut list = installed_addons(&lib);
-    list.retain(|a| a.manifest.id != m.id);
-    list.push(addons::Installed { manifest_url: format!("zip:{}", m.id), manifest: m.clone(), enabled: true });
+    // An update keeps the addon's place and whether it's on.
+    let new = addons::Installed { manifest_url: format!("zip:{}", m.id), manifest: m.clone(), enabled: true };
+    match list.iter_mut().find(|a| a.manifest.id == m.id) {
+        Some(a) => *a = addons::Installed { enabled: a.enabled, ..new },
+        None => list.push(new),
+    }
     lib.set_setting(ADDONS_KEY, &serde_json::to_string(&list).map_err(err)?).map_err(err)?;
     Ok(m)
 }
