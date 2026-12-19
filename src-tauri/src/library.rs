@@ -173,6 +173,9 @@ pub struct Podcast {
     pub episode_count: u32,
     pub unplayed: u32,
     pub latest: i64,
+    pub downloaded: u32,
+    /// This show's own choices (auto-download, keep, skip intro…).
+    pub settings: crate::podcast_dl::ShowSettings,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -189,9 +192,14 @@ pub struct PodcastEpisode {
     pub description: String,
     pub position_ms: u64,
     pub played: bool,
+    /// The downloaded file, if any.
+    pub download_path: Option<String>,
+    /// "auto" (by the auto-download setting) or "manual".
+    pub download_kind: Option<String>,
+    pub played_at: i64,
 }
 
-const EPISODE_COLUMNS: &str = "e.id, e.podcast_id, p.title, e.title, e.published, e.duration_sec, e.audio_url, e.image, e.description, e.position_ms, e.played";
+const EPISODE_COLUMNS: &str = "e.id, e.podcast_id, p.title, e.title, e.published, e.duration_sec, e.audio_url, e.image, e.description, e.position_ms, e.played, e.download_path, e.download_kind, e.played_at";
 
 fn row_to_episode(r: &rusqlite::Row) -> rusqlite::Result<PodcastEpisode> {
     Ok(PodcastEpisode {
@@ -206,6 +214,9 @@ fn row_to_episode(r: &rusqlite::Row) -> rusqlite::Result<PodcastEpisode> {
         description: r.get(8)?,
         position_ms: r.get::<_, i64>(9)? as u64,
         played: r.get::<_, i64>(10)? != 0,
+        download_path: r.get(11)?,
+        download_kind: r.get(12)?,
+        played_at: r.get(13)?,
     })
 }
 
@@ -391,6 +402,17 @@ fn migrate(conn: &Connection) -> Result<()> {
              CREATE INDEX IF NOT EXISTS ai_playlist_items_pl ON ai_playlist_items (playlist_id, position);
              CREATE TABLE IF NOT EXISTS cleanup_proposals (id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open', body TEXT NOT NULL);
              PRAGMA user_version = 6;",
+        )?;
+    }
+    if version < 7 {
+        // Podcast downloads, per-show settings, and when an episode was finished
+        // (for "remove played downloads after…").
+        conn.execute_batch(
+            "ALTER TABLE podcasts ADD COLUMN settings TEXT NOT NULL DEFAULT '{}';
+             ALTER TABLE podcast_episodes ADD COLUMN download_path TEXT;
+             ALTER TABLE podcast_episodes ADD COLUMN download_kind TEXT;
+             ALTER TABLE podcast_episodes ADD COLUMN played_at INTEGER NOT NULL DEFAULT 0;
+             PRAGMA user_version = 7;",
         )?;
     }
     Ok(())
@@ -1106,7 +1128,8 @@ impl Library {
     pub fn podcasts(&self) -> Result<Vec<Podcast>> {
         let mut stmt = self.conn.prepare(
             "SELECT p.id, p.feed_url, p.title, p.author, p.image, p.description,
-                    COUNT(e.id), COALESCE(SUM(CASE WHEN e.played = 0 THEN 1 ELSE 0 END), 0), COALESCE(MAX(e.published), 0)
+                    COUNT(e.id), COALESCE(SUM(CASE WHEN e.played = 0 THEN 1 ELSE 0 END), 0), COALESCE(MAX(e.published), 0),
+                    COALESCE(SUM(CASE WHEN e.download_path IS NOT NULL THEN 1 ELSE 0 END), 0), p.settings
              FROM podcasts p LEFT JOIN podcast_episodes e ON e.podcast_id = p.id
              GROUP BY p.id ORDER BY MAX(e.published) DESC",
         )?;
@@ -1121,6 +1144,8 @@ impl Library {
                 episode_count: r.get(6)?,
                 unplayed: r.get(7)?,
                 latest: r.get(8)?,
+                downloaded: r.get(9)?,
+                settings: serde_json::from_str(&r.get::<_, String>(10)?).unwrap_or_default(),
             })
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
@@ -1154,15 +1179,37 @@ impl Library {
 
     pub fn set_episode_position(&self, id: i64, position_ms: u64, played: bool) -> Result<()> {
         self.conn.execute(
-            "UPDATE podcast_episodes SET position_ms = ?2, played = MAX(played, ?3) WHERE id = ?1",
-            params![id, position_ms as i64, played as i64],
+            "UPDATE podcast_episodes SET position_ms = ?2, played = MAX(played, ?3),
+                 played_at = CASE WHEN ?3 = 1 AND played_at = 0 THEN ?4 ELSE played_at END WHERE id = ?1",
+            params![id, position_ms as i64, played as i64, now_secs()],
         )?;
         Ok(())
     }
 
     pub fn mark_episode(&self, id: i64, played: bool) -> Result<()> {
-        self.conn.execute("UPDATE podcast_episodes SET played = ?2, position_ms = 0 WHERE id = ?1", params![id, played as i64])?;
+        self.conn.execute(
+            "UPDATE podcast_episodes SET played = ?2, position_ms = 0, played_at = CASE WHEN ?2 = 1 THEN ?3 ELSE 0 END WHERE id = ?1",
+            params![id, played as i64, now_secs()],
+        )?;
         Ok(())
+    }
+
+    pub fn set_podcast_settings(&self, id: i64, settings: &crate::podcast_dl::ShowSettings) -> Result<()> {
+        self.conn.execute("UPDATE podcasts SET settings = ?2 WHERE id = ?1", params![id, serde_json::to_string(settings)?])?;
+        Ok(())
+    }
+
+    pub fn set_episode_download(&self, id: i64, path: Option<&str>, kind: Option<&str>) -> Result<()> {
+        self.conn.execute("UPDATE podcast_episodes SET download_path = ?2, download_kind = ?3 WHERE id = ?1", params![id, path, kind])?;
+        Ok(())
+    }
+
+    /// Every downloaded episode, newest first.
+    pub fn downloaded_episodes(&self) -> Result<Vec<PodcastEpisode>> {
+        let sql = format!("SELECT {EPISODE_COLUMNS} FROM podcast_episodes e JOIN podcasts p ON p.id = e.podcast_id WHERE e.download_path IS NOT NULL ORDER BY e.published DESC");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], row_to_episode)?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
     /// Feeds not refreshed for `older_than` seconds.

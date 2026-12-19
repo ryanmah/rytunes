@@ -29,6 +29,9 @@ pub struct DeviceConfig {
     pub playlists: Vec<i64>,
     pub delete_removed: bool,
     pub write_playlists: bool,
+    /// Copy downloaded, unplayed podcast episodes to Podcasts/<show>/ (played
+    /// ones come off again on the next sync, like an iPod).
+    pub podcasts: bool,
     pub last_sync: i64,
 }
 
@@ -42,6 +45,7 @@ impl Default for DeviceConfig {
             playlists: vec![],
             delete_removed: true,
             write_playlists: true,
+            podcasts: true,
             last_sync: 0,
         }
     }
@@ -115,6 +119,7 @@ pub struct Plan {
     pub bytes_to_remove: u64,
     pub free: Option<u64>,
     pub playlists: u32,
+    pub episodes: u32,
     #[serde(skip)]
     pub items: Vec<Item>,
     #[serde(skip)]
@@ -160,6 +165,15 @@ pub fn device_rel(track: &Track, library_root: &Path) -> String {
     }
     let file = src.file_name().map(|f| sanitize(&f.to_string_lossy())).unwrap_or_else(|| "track".into());
     format!("{}/{}/{}", sanitize(&track.album_artist), sanitize(&track.album), file)
+}
+
+/// Where an episode goes on the device: Podcasts/<show>/<date> - <title>.<ext>.
+pub fn episode_rel(e: &crate::library::PodcastEpisode, file: &str) -> String {
+    let ext = Path::new(file).extension().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| "mp3".into());
+    let date = chrono::DateTime::from_timestamp(e.published, 0).map(|d| d.format("%Y-%m-%d ").to_string()).unwrap_or_default();
+    let mut title = sanitize(&e.title);
+    title.truncate(title.char_indices().nth(100).map(|(i, _)| i).unwrap_or(title.len()));
+    format!("Podcasts/{}/{date}- {title}.{ext}", sanitize(&e.podcast_title)).replace(" - .", ".")
 }
 
 fn music_root(cfg: &DeviceConfig) -> PathBuf {
@@ -235,6 +249,19 @@ pub fn plan(lib: &Library, cfg: &DeviceConfig, library_root: &Path) -> Result<Pl
                 None => format!("{rel}.lrc"),
             };
             add(lrc, rel_lrc, &mut p);
+        }
+    }
+    if cfg.podcasts {
+        let shows = lib.podcasts().unwrap_or_default();
+        for e in lib.downloaded_episodes().unwrap_or_default() {
+            let Some(path) = e.download_path.as_deref() else { continue };
+            let src = PathBuf::from(path);
+            let show_sync = shows.iter().find(|s| s.id == e.podcast_id).map(|s| s.settings.sync.unwrap_or(true)).unwrap_or(true);
+            if e.played || !show_sync || !src.is_file() {
+                continue;
+            }
+            p.episodes += 1;
+            add(src, episode_rel(&e, path), &mut p);
         }
     }
     if cfg.write_playlists {

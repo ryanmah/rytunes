@@ -19,6 +19,7 @@ mod tagging;
 mod scrobble;
 mod player;
 mod podcasts;
+mod podcast_dl;
 mod radio;
 mod stream;
 mod sync;
@@ -225,6 +226,10 @@ fn resolve_track(app: &AppHandle, cache: &Path, t: &Track) -> Result<Resolved, S
     if let Some(ep) = t.path.strip_prefix("podcast:") {
         let id: i64 = ep.parse().map_err(|_| "Bad episode id")?;
         let e = app.state::<AppState>().library.lock().podcast_episode(id).map_err(err)?.ok_or("Episode not found")?;
+        // Downloaded: play that.
+        if let Some(p) = e.download_path.as_deref().filter(|p| Path::new(p).is_file()) {
+            return Ok(Resolved::File(p.to_string()));
+        }
         let ext = podcasts::audio_ext(&e.audio_url);
         let final_path = cache.join("podcasts").join(format!("{id}.{ext}"));
         if final_path.is_file() {
@@ -1182,8 +1187,10 @@ async fn podcast_subscribe(state: State<'_, AppState>, feed_url: String) -> Res<
 }
 
 #[tauri::command]
-async fn podcast_unsubscribe(state: State<'_, AppState>, id: i64) -> Res<()> {
-    state.library.lock().delete_podcast(id).map_err(err)
+async fn podcast_unsubscribe(app: AppHandle, state: State<'_, AppState>, id: i64) -> Res<()> {
+    state.library.lock().delete_podcast(id).map_err(err)?;
+    let _ = std::fs::remove_dir_all(podcast_dl::dir(&app).join(id.to_string()));
+    Ok(())
 }
 
 #[tauri::command]
@@ -1252,6 +1259,58 @@ async fn podcast_export_opml(state: State<'_, AppState>, path: String) -> Res<u3
     Ok(feeds.len() as u32)
 }
 
+#[tauri::command]
+fn podcast_settings_get(app: AppHandle) -> podcast_dl::Settings {
+    podcast_dl::load(&app)
+}
+
+#[tauri::command]
+fn podcast_settings_set(app: AppHandle, state: State<'_, AppState>, settings: podcast_dl::Settings) -> Res<()> {
+    let j = serde_json::to_string(&settings).map_err(err)?;
+    state.library.lock().set_setting(podcast_dl::KEY, &j).map_err(err)?;
+    std::thread::spawn(move || podcast_dl::tidy(&app));
+    Ok(())
+}
+
+#[tauri::command]
+fn podcast_show_settings_set(app: AppHandle, state: State<'_, AppState>, id: i64, settings: podcast_dl::ShowSettings) -> Res<()> {
+    state.library.lock().set_podcast_settings(id, &settings).map_err(err)?;
+    std::thread::spawn(move || podcast_dl::tidy(&app));
+    Ok(())
+}
+
+/// Saves episodes to this computer.
+#[tauri::command]
+fn podcast_download(app: AppHandle, ids: Vec<i64>) {
+    for id in ids {
+        podcast_dl::enqueue(&app, id, "manual");
+    }
+}
+
+#[tauri::command]
+fn podcast_remove_download(app: AppHandle, state: State<'_, AppState>, ids: Vec<i64>) -> Res<()> {
+    for id in ids {
+        let e = state.library.lock().podcast_episode(id).map_err(err)?;
+        if let Some(e) = e {
+            podcast_dl::remove(&app, &e).map_err(err)?;
+        }
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PodcastDownloads {
+    episodes: Vec<library::PodcastEpisode>,
+    queued: Vec<i64>,
+    bytes: u64,
+}
+
+#[tauri::command]
+fn podcast_downloads(app: AppHandle, state: State<'_, AppState>) -> Res<PodcastDownloads> {
+    Ok(PodcastDownloads { episodes: state.library.lock().downloaded_episodes().map_err(err)?, queued: podcast_dl::queued(), bytes: podcast_dl::used_bytes(&app) })
+}
+
 /// Plays episodes in order from `start`, each resuming where it was left.
 #[tauri::command]
 async fn podcast_play(state: State<'_, AppState>, ids: Vec<i64>, start: usize) -> Res<()> {
@@ -1283,7 +1342,14 @@ async fn podcast_play(state: State<'_, AppState>, ids: Vec<i64>, start: usize) -
                     favourite: false,
                     youtube_id: None,
                     art_url: Some(if e.image.is_empty() { pod.map(|p| p.image.clone()).unwrap_or_default() } else { e.image.clone() }).filter(|u| !u.is_empty()),
-                    resume_ms: (!e.played && e.position_ms > 0).then_some(e.position_ms),
+                    // Where it was left; or, new, past the show's intro if one is set.
+                    resume_ms: if e.played {
+                        None
+                    } else if e.position_ms > 0 {
+                        Some(e.position_ms)
+                    } else {
+                        pod.map(|p| p.settings.skip_intro_sec as u64 * 1000).filter(|ms| *ms > 0)
+                    },
                 }
             })
             .collect()
@@ -2507,17 +2573,8 @@ pub fn run() {
                 yt_load_session(&state);
             }
 
-            // New podcast episodes: refresh feeds older than six hours, quietly.
-            {
-                let handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    let state = handle.state::<AppState>();
-                    let stale = state.library.lock().stale_podcasts(6 * 3600).unwrap_or_default();
-                    for f in stale {
-                        let _ = subscribe(&state, &f).await;
-                    }
-                });
-            }
+            // New podcast episodes on the chosen schedule, auto-downloads and clean-up.
+            podcast_dl::start(app.handle());
 
             // Pick up changes made while the app was closed.
             if let Some(f) = folder {
@@ -2527,6 +2584,12 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            podcast_settings_get,
+            podcast_settings_set,
+            podcast_show_settings_set,
+            podcast_download,
+            podcast_remove_download,
+            podcast_downloads,
             library_info,
             set_library_folder,
             ai_playlists,

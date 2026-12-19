@@ -30,6 +30,7 @@
   import AssistantPage from './components/AssistantPage.svelte';
   import PodcastsPage from './components/PodcastsPage.svelte';
   import PodcastPage from './components/PodcastPage.svelte';
+  import SavedPodcastsPage from './components/SavedPodcastsPage.svelte';
   import DevicesPage from './components/DevicesPage.svelte';
 
   let content = $state<HTMLElement>();
@@ -103,6 +104,8 @@
           {#key `${app.route.id}|${app.route.browse ?? ''}|${app.route.q ?? ''}`}<AddonPage id={app.route.id} browse={app.route.browse ?? ''} q={app.route.q ?? ''} />{/key}
         {:else if app.route.page === 'podcasts'}
           <PodcastsPage />
+        {:else if app.route.page === 'savedPodcasts'}
+          <SavedPodcastsPage />
         {:else if app.route.page === 'podcast'}
           {#key app.route.id}<PodcastPage id={app.route.id} />{/key}
         {:else if app.route.page === 'devices'}

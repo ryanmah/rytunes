@@ -7,13 +7,14 @@
   import { ask } from '@tauri-apps/plugin-dialog';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { open } from '@tauri-apps/plugin-dialog';
-  import { api, events, fmtBytes, type YtSettings, type YtStatus, type UpdateCheck } from '../lib/api';
+  import { api, events, fmtBytes, type YtSettings, type YtStatus, type UpdateCheck, type PodcastSettings } from '../lib/api';
   import { app } from '../lib/app.svelte';
 
-  let { section }: { section?: 'youtube' } = $props();
+  let { section }: { section?: 'youtube' | 'podcasts' } = $props();
   let yt = $state<YtSettings | null>(null);
   let status = $state<YtStatus | null>(null);
   let ytEl = $state<HTMLElement>();
+  let podEl = $state<HTMLElement>();
 
   $effect(() => { app.resetTint(); });
 
@@ -92,6 +93,14 @@
     finally { addonBusy = false; }
   }
   let openSettings = $state<string | null>(null);
+  let pods = $state<PodcastSettings | null>(null);
+  api.podcastSettings().then((s) => (pods = s));
+  async function setPods(change: Partial<PodcastSettings>) {
+    if (!pods) return;
+    pods = { ...pods, ...change };
+    await api.podcastSetSettings(pods);
+  }
+  const sel = (e: Event) => (e.currentTarget as HTMLSelectElement).value;
   let keys = $state<Awaited<ReturnType<typeof api.shortcutsGet>> | null>(null);
   $effect(() => { api.shortcutsGet().then((k) => (keys = k)).catch(() => {}); });
   async function setKeys(change: { mediaKeys?: boolean; global?: boolean }) {
@@ -142,6 +151,7 @@
     api.ytStatus().then((s) => (status = s));
   });
   $effect(() => { if (section === 'youtube' && ytEl) ytEl.scrollIntoView({ block: 'start' }); });
+  $effect(() => { if (section === 'podcasts' && podEl) podEl.scrollIntoView({ block: 'start' }); });
 
   async function chooseFolder() {
     const dir = await open({ directory: true, title: 'Choose your music folder', defaultPath: app.info?.folder ?? undefined });
@@ -224,6 +234,55 @@
     {/if}
     <p class="note">In ryTunes: Space play/pause · Ctrl+→ next · Ctrl+← previous · Ctrl+↑/↓ volume · Ctrl+F search · Alt+←/→ back and forward. On a Mac, Cmd instead of Ctrl.</p>
   </section>
+  {#if pods}
+  <section bind:this={podEl}>
+    <h2>Podcasts</h2>
+    <div class="field">
+      <div>
+        <div class="label">Check for new episodes</div>
+        <div class="value">While ryTunes is open.</div>
+      </div>
+      <select value={String(pods.refreshHours)} onchange={(e) => setPods({ refreshHours: Number(sel(e)) })}>
+        <option value="1">Every hour</option>
+        <option value="3">Every 3 hours</option>
+        <option value="6">Every 6 hours</option>
+        <option value="12">Every 12 hours</option>
+        <option value="24">Once a day</option>
+        <option value="0">Only when I refresh</option>
+      </select>
+    </div>
+    <div class="field">
+      <div>
+        <div class="label">Download new episodes</div>
+        <div class="value">Save new episodes to this computer as they come out, so they play offline and can go to your devices. Each show can choose differently.</div>
+      </div>
+      <label class="check"><input type="checkbox" checked={pods.autoDownload} onchange={(e) => setPods({ autoDownload: (e.currentTarget as HTMLInputElement).checked })} /> On</label>
+    </div>
+    <div class="field">
+      <div>
+        <div class="label">Keep downloaded</div>
+        <div class="value">How many unplayed episodes to keep downloaded per show; older automatic downloads make way for new ones. Episodes you download yourself are kept.</div>
+      </div>
+      <select value={String(pods.keep)} onchange={(e) => setPods({ keep: Number(sel(e)) })}>
+        {#each [1, 2, 3, 5, 10] as n}<option value={String(n)}>{n === 1 ? 'Latest episode' : `Latest ${n} episodes`}</option>{/each}
+        <option value="0">All episodes</option>
+      </select>
+    </div>
+    <div class="field">
+      <div>
+        <div class="label">Remove played downloads</div>
+        <div class="value">Frees space once you’ve finished an episode.</div>
+      </div>
+      <select value={pods.deletePlayed} onchange={(e) => setPods({ deletePlayed: sel(e) as PodcastSettings['deletePlayed'] })}>
+        <option value="now">Right away</option>
+        <option value="day">After 24 hours</option>
+        <option value="week">After a week</option>
+        <option value="never">Never</option>
+      </select>
+    </div>
+    <p class="note">Device sync copies downloaded, unplayed episodes to a Podcasts folder; turn it on or off per device in Devices.</p>
+  </section>
+  {/if}
   <section>
     <h2>ListenBrainz</h2>
     <div class="field">

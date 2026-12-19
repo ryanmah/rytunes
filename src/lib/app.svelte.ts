@@ -8,6 +8,7 @@ export type Route =
   | { page: 'radio' }
   | { page: 'podcasts' }
   | { page: 'podcast'; id: number }
+  | { page: 'savedPodcasts' }
   | { page: 'devices' }
   | { page: 'assistant' }
   | { page: 'addon'; id: string; browse?: string; q?: string }
@@ -23,7 +24,7 @@ export type Route =
   | { page: 'ytAlbum'; id: string }
   | { page: 'ytArtist'; id: string }
   | { page: 'ytPlaylist'; id: string }
-  | { page: 'settings'; section?: 'youtube' }
+  | { page: 'settings'; section?: 'youtube' | 'podcasts' }
   | { page: 'placeholder'; name: string };
 
 export const smartNames: Record<SmartKind, string> = {

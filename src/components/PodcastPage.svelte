@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Play, RotateCw, Trash2, ExternalLink } from 'lucide-svelte';
+  import { Play, RotateCw, Trash2, ExternalLink, Settings2, ArrowDownToLine } from 'lucide-svelte';
   import { ask } from '@tauri-apps/plugin-dialog';
-  import { api, type Podcast, type PodcastEpisode } from '../lib/api';
+  import { api, type Podcast, type PodcastEpisode, type PodcastSettings, type ShowSettings } from '../lib/api';
+  import { podcastDl } from '../lib/podcastDl.svelte';
   import { app } from '../lib/app.svelte';
   import Cover from './Cover.svelte';
   import EpisodeRow from './EpisodeRow.svelte';
@@ -19,7 +20,22 @@
     eps = list;
     more = list.length >= 30;
   }
-  $effect(() => { id; app.version; load(); });
+  $effect(() => { id; app.version; podcastDl.version; load(); });
+
+  // This show's own settings; empty choices follow Settings → Podcasts.
+  let showSettings = $state(false);
+  let global = $state<PodcastSettings | null>(null);
+  api.podcastSettings().then((g) => (global = g));
+  async function setShow(change: Partial<ShowSettings>) {
+    if (!pod) return;
+    pod.settings = { ...pod.settings, ...change };
+    await api.podcastSetShowSettings(id, $state.snapshot(pod.settings));
+  }
+  const keepName = (n: number) => (n === 0 ? 'All episodes' : n === 1 ? 'Latest episode' : `Latest ${n} episodes`);
+  const playedName: Record<string, string> = { now: 'Right away', day: 'After 24 hours', week: 'After a week', never: 'Never' };
+  const optVal = (v: unknown) => (v === null || v === undefined ? '' : String(v));
+  const sel = (e: Event) => (e.currentTarget as HTMLSelectElement).value;
+  const unplayedNotSaved = $derived(eps.filter((e) => !e.played && !e.downloadPath && podcastDl.status(e) === 'none'));
   async function loadMore() {
     const list = await api.podcastEpisodes(id, eps.length);
     eps = [...eps, ...list];
@@ -51,11 +67,51 @@
         <div class="buttons">
           <button class="btn-primary" disabled={firstUnplayed < 0} onclick={() => api.podcastPlay(eps.map((e) => e.id), Math.max(0, firstUnplayed))}><Play size={16} fill="#000" /> Play latest</button>
           <button class="btn-secondary" disabled={refreshing} onclick={refresh}><RotateCw size={16} /> {refreshing ? 'Checking…' : 'Refresh'}</button>
+          <button class="btn-secondary" disabled={!unplayedNotSaved.length} title="Download the unplayed episodes shown below" onclick={() => podcastDl.download(unplayedNotSaved.map((e) => e.id))}><ArrowDownToLine size={16} /> Download unplayed</button>
+          <button class="btn-round" class:on={showSettings} title="Settings for this show" onclick={() => (showSettings = !showSettings)}><Settings2 size={17} /></button>
           <button class="btn-round" title="Copy feed address" onclick={() => { navigator.clipboard.writeText(p.feedUrl); app.notify('Feed address copied'); }}><ExternalLink size={17} /></button>
           <button class="btn-round" title="Unsubscribe" onclick={unsubscribe}><Trash2 size={17} /></button>
         </div>
       </div>
     </div>
+    {#if showSettings && global}
+      {@const g = global}
+      <div class="settings">
+        <label>
+          <span>Download new episodes</span>
+          <select value={optVal(p.settings.autoDownload)} onchange={(e) => setShow({ autoDownload: sel(e) === '' ? null : sel(e) === 'true' })}>
+            <option value="">Default ({g.autoDownload ? 'on' : 'off'})</option>
+            <option value="true">On</option>
+            <option value="false">Off</option>
+          </select>
+        </label>
+        <label>
+          <span>Keep downloaded</span>
+          <select value={optVal(p.settings.keep)} onchange={(e) => setShow({ keep: sel(e) === '' ? null : Number(sel(e)) })}>
+            <option value="">Default ({keepName(g.keep).toLowerCase()})</option>
+            {#each [1, 2, 3, 5, 10, 0] as n}<option value={String(n)}>{keepName(n)}</option>{/each}
+          </select>
+        </label>
+        <label>
+          <span>Remove played downloads</span>
+          <select value={optVal(p.settings.deletePlayed)} onchange={(e) => setShow({ deletePlayed: sel(e) || null })}>
+            <option value="">Default ({playedName[g.deletePlayed].toLowerCase()})</option>
+            {#each Object.entries(playedName) as [v, n]}<option value={v}>{n}</option>{/each}
+          </select>
+        </label>
+        <label>
+          <span>Skip intro</span>
+          <select value={String(p.settings.skipIntroSec)} onchange={(e) => setShow({ skipIntroSec: Number(sel(e)) })}>
+            {#each [0, 5, 10, 15, 20, 30, 45, 60, 90, 120] as n}<option value={String(n)}>{n ? `${n} seconds` : 'Off'}</option>{/each}
+          </select>
+        </label>
+        <label class="row">
+          <input type="checkbox" checked={p.settings.sync ?? true} onchange={(e) => setShow({ sync: (e.currentTarget as HTMLInputElement).checked })} />
+          <span>Copy downloads to devices when syncing</span>
+        </label>
+        <p class="hint">Skip intro starts new episodes that far in. Episodes you download yourself are always kept until played.</p>
+      </div>
+    {/if}
     <h2>Episodes</h2>
     {#each eps as e, i (e.id)}<EpisodeRow ep={e} list={eps} index={i} onchange={load} />{/each}
     {#if more}<button class="pill loadmore" onclick={loadMore}>Load more</button>{/if}
@@ -73,4 +129,11 @@
   .buttons { display: flex; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
   h2 { font-size: 22px; font-weight: 800; margin: 32px 0 8px; }
   .loadmore { margin-top: 16px; }
+  .btn-round.on { background: var(--bg-control-active); color: #fff; }
+  .settings { margin-top: 22px; padding: 16px 18px; border-radius: 10px; background: var(--bg-card); border: 1px solid var(--border-subtle); display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 20px; max-width: 980px; }
+  .settings label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-secondary); font-weight: 600; }
+  .settings label.row { flex-direction: row; align-items: center; gap: 8px; color: var(--text-primary, #fff); font-weight: 500; font-size: 13px; }
+  .settings input { accent-color: var(--accent); width: 16px; height: 16px; }
+  .settings select { height: 34px; color-scheme: dark; border-radius: 8px; background: var(--bg-control); color: #fff; border: 1px solid var(--border-strong); padding: 0 10px; font: inherit; font-size: 13px; }
+  .hint { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--text-tertiary); }
 </style>

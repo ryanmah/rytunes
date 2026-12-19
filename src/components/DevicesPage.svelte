@@ -24,7 +24,7 @@
   });
 
   const defaults = (root: string, name: string): DeviceConfig => ({
-    root, name, musicDir: 'Music', mode: 'all', playlists: [], deleteRemoved: true, writePlaylists: true, lastSync: 0,
+    root, name, musicDir: 'Music', mode: 'all', playlists: [], deleteRemoved: true, writePlaylists: true, podcasts: true, lastSync: 0,
   });
   function select(root: string, name: string) {
     cfg = saved.find((d) => d.root === root) ?? defaults(root, name);
@@ -146,6 +146,7 @@
 
         <h3>Options</h3>
         <label class="opt"><input type="checkbox" bind:checked={cfg.writePlaylists} /> Copy playlists as .m3u8 files</label>
+        <label class="opt"><input type="checkbox" bind:checked={cfg.podcasts} /> Copy downloaded podcast episodes <span>(unplayed ones, into a Podcasts folder; played ones come off on the next sync)</span></label>
         <label class="opt"><input type="checkbox" bind:checked={cfg.deleteRemoved} /> Remove music I no longer sync <span>(only files ryTunes copied; anything else on the device is left alone)</span></label>
 
         <div class="plan">
@@ -153,6 +154,7 @@
           {:else if plan}
             <div class="nums">
               <div><b>{plan.tracks}</b><span>tracks · {fmtBytes(plan.bytesTotal)}</span></div>
+              {#if plan.episodes}<div><b>{plan.episodes}</b><span>podcast episodes</span></div>{/if}
               <div><b>{plan.toCopy}</b><span>files to copy · {fmtBytes(plan.bytesToCopy)}</span></div>
               <div><b>{plan.toRemove}</b><span>to remove · {fmtBytes(plan.bytesToRemove)}</span></div>
               {#if plan.free != null}<div class:warn={short}><b>{fmtBytes(plan.free)}</b><span>free on the device</span></div>{/if}

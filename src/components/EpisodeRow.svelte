@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Play, Pause, Check, AudioLines } from 'lucide-svelte';
+  import { Play, Pause, Check, AudioLines, ArrowDownToLine, CircleCheck, LoaderCircle, CircleAlert } from 'lucide-svelte';
   import { api, fmtTime, type PodcastEpisode } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import Cover from './Cover.svelte';
+  import { podcastDl } from '../lib/podcastDl.svelte';
 
   let { ep, list, index, showPodcast = false, onchange }:
     { ep: PodcastEpisode; list: PodcastEpisode[]; index: number; showPodcast?: boolean; onchange?: () => void } = $props();
@@ -19,6 +20,12 @@
     if (playing) api.togglePause();
     else api.podcastPlay(list.map((e) => e.id), index);
   }
+  const dl = $derived(podcastDl.status(ep));
+  const dlTitle = $derived(dl === 'saved' ? `Downloaded${ep.downloadKind === 'auto' ? ' automatically' : ''} — click to remove` : dl === 'queued' ? 'Waiting to download' : dl === 'downloading' ? `Downloading ${podcastDl.percent(ep.id)}%` : dl === 'failed' ? `Download failed: ${podcastDl.live[ep.id]?.error ?? ''} — click to try again` : 'Download');
+  async function toggleDownload() {
+    if (dl === 'saved') { await podcastDl.remove([ep.id]); onchange?.(); }
+    else if (dl === 'none' || dl === 'failed') await podcastDl.download([ep.id]);
+  }
   async function mark(played: boolean) {
     await api.podcastMark(ep.id, played);
     onchange?.();
@@ -29,6 +36,7 @@
      oncontextmenu={(e) => app.openMenu(e, [
        { label: playing && app.player.playing ? 'Pause' : started ? 'Resume' : 'Play', action: play },
        { label: ep.played ? 'Mark as unplayed' : 'Mark as played', action: () => mark(!ep.played) },
+       dl === 'saved' ? { label: 'Remove download', action: toggleDownload } : { label: dl === 'none' || dl === 'failed' ? 'Download' : 'Downloading…', action: toggleDownload },
        ...(showPodcast ? [{ label: 'Go to podcast', action: () => app.navigate({ page: 'podcast', id: ep.podcastId }) }] : []),
      ])}>
   <button class="art" title={playing && app.player.playing ? 'Pause' : started ? 'Resume' : 'Play'} onclick={play}>
@@ -49,6 +57,13 @@
       {:else if dur}<span>{fmtTime(dur)}</span>{/if}
     </div>
   </div>
+  <button class="dl" class:on={dl === 'saved'} class:busy={dl === 'queued' || dl === 'downloading'} class:bad={dl === 'failed'} title={dlTitle} aria-label={dlTitle} onclick={toggleDownload}>
+    {#if dl === 'saved'}<CircleCheck size={16} />
+    {:else if dl === 'downloading'}<span class="pct">{podcastDl.percent(ep.id)}%</span>
+    {:else if dl === 'queued'}<LoaderCircle size={16} class="spin" />
+    {:else if dl === 'failed'}<CircleAlert size={16} />
+    {:else}<ArrowDownToLine size={16} />{/if}
+  </button>
   <button class="mark" title={ep.played ? 'Mark as unplayed' : 'Mark as played'} onclick={() => mark(!ep.played)}><Check size={15} /></button>
 </div>
 
@@ -71,6 +86,14 @@
   .done { display: inline-flex; align-items: center; gap: 4px; }
   .bar { width: 80px; height: 3px; background: var(--track-inactive); border-radius: 3px; overflow: hidden; }
   .bar span { display: block; height: 100%; background: var(--accent); }
+  .dl { color: var(--text-tertiary); opacity: 0; padding: 6px; align-self: center; min-width: 30px; display: flex; justify-content: center; }
+  .row:hover .dl, .dl.on, .dl.busy, .dl.bad { opacity: 1; }
+  .dl:hover { color: #fff; }
+  .dl.on { color: var(--accent); }
+  .dl.bad { color: #e5534b; }
+  .pct { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); }
+  .dl :global(.spin) { animation: spin 1.2s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .mark { color: var(--text-tertiary); opacity: 0; padding: 6px; align-self: center; }
   .row:hover .mark { opacity: 1; }
   .mark:hover { color: #fff; }

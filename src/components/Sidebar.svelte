@@ -30,6 +30,7 @@
       { name: 'Albums', icon: Disc3, route: { page: 'albums' } },
       { name: 'Tracks', icon: Music, route: { page: 'tracks' } },
       { name: 'Artists', icon: User, route: { page: 'artists' } },
+      { name: 'Saved podcasts', icon: Podcast, route: { page: 'savedPodcasts' } },
       { name: 'Devices', icon: MonitorSmartphone, route: { page: 'devices' } },
     ] },
     { key: 'smart', title: 'Smart playlists', items: [

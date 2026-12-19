@@ -90,20 +90,24 @@ export interface NtsEpisode { alias: string; showAlias: string; name: string; br
 export interface NtsSearch { shows: NtsShow[]; episodes: NtsEpisode[] }
 export interface NtsEpisodePage { episodes: NtsEpisode[]; total: number; offset: number }
 // ---- Podcasts -------------------------------------------------------------------
-export interface Podcast { id: number; feedUrl: string; title: string; author: string; image: string; description: string; episodeCount: number; unplayed: number; latest: number }
+export interface ShowSettings { autoDownload?: boolean | null; keep?: number | null; deletePlayed?: string | null; skipIntroSec: number; sync?: boolean | null }
+export interface PodcastSettings { refreshHours: number; autoDownload: boolean; keep: number; deletePlayed: 'now' | 'day' | 'week' | 'never' }
+export interface Podcast { id: number; feedUrl: string; title: string; author: string; image: string; description: string; episodeCount: number; unplayed: number; latest: number; downloaded: number; settings: ShowSettings }
 export interface PodcastEpisode {
   id: number; podcastId: number; podcastTitle: string; title: string; published: number; durationSec: number;
   audioUrl: string; image: string; description: string; positionMs: number; played: boolean;
+  downloadPath: string | null; downloadKind: 'auto' | 'manual' | null; playedAt: number;
 }
+export interface PodcastDownloadEvent { id: number; done: number; total: number; state: 'queued' | 'downloading' | 'done' | 'failed'; error: string | null }
 export interface PodcastResult { title: string; author: string; image: string; feedUrl: string; genre: string }
 
 // ---- Devices ------------------------------------------------------------------------
 export interface Drive { name: string; mount: string; total: number; available: number; removable: boolean }
 export interface DeviceConfig {
   root: string; name: string; musicDir: string; mode: 'all' | 'playlists'; playlists: number[];
-  deleteRemoved: boolean; writePlaylists: boolean; lastSync: number;
+  deleteRemoved: boolean; writePlaylists: boolean; podcasts: boolean; lastSync: number;
 }
-export interface SyncPlan { tracks: number; bytesTotal: number; toCopy: number; bytesToCopy: number; toRemove: number; bytesToRemove: number; free: number | null; playlists: number }
+export interface SyncPlan { tracks: number; bytesTotal: number; toCopy: number; bytesToCopy: number; toRemove: number; bytesToRemove: number; free: number | null; playlists: number; episodes: number }
 export interface SyncProgress { done: number; total: number; bytesDone: number; bytesTotal: number; current: string }
 export interface SyncReport { copied: number; skipped: number; removed: number; playlists: number; failed: string[]; cancelled: boolean }
 
@@ -239,6 +243,12 @@ export const api = {
   podcastImportOpml: (path: string) => invoke<{ added: number; failed: string[] }>('podcast_import_opml', { path }),
   podcastExportOpml: (path: string) => invoke<number>('podcast_export_opml', { path }),
   podcastPlay: (ids: number[], start: number) => invoke<void>('podcast_play', { ids, start }),
+  podcastSettings: () => invoke<PodcastSettings>('podcast_settings_get'),
+  podcastSetSettings: (settings: PodcastSettings) => invoke<void>('podcast_settings_set', { settings }),
+  podcastSetShowSettings: (id: number, settings: ShowSettings) => invoke<void>('podcast_show_settings_set', { id, settings }),
+  podcastDownload: (ids: number[]) => invoke<void>('podcast_download', { ids }),
+  podcastRemoveDownload: (ids: number[]) => invoke<void>('podcast_remove_download', { ids }),
+  podcastDownloads: () => invoke<{ episodes: PodcastEpisode[]; queued: number[]; bytes: number }>('podcast_downloads'),
   deviceDrives: () => invoke<Drive[]>('device_drives'),
   deviceList: () => invoke<DeviceConfig[]>('device_list'),
   deviceSave: (config: DeviceConfig) => invoke<void>('device_save', { config }),
@@ -288,6 +298,8 @@ export const events = {
   syncProgress: (f: (p: SyncProgress) => void) => listen<SyncProgress>('sync-progress', (e) => f(e.payload)),
   syncDone: (f: (d: { root: string; report: SyncReport | null; error: string | null }) => void) => listen<{ root: string; report: SyncReport | null; error: string | null }>('sync-done', (e) => f(e.payload)),
   libraryChanged: (f: () => void) => listen('library-changed', () => f()),
+  podcastDownload: (f: (e: PodcastDownloadEvent) => void) => listen<PodcastDownloadEvent>('podcast-download', (e) => f(e.payload)),
+  podcastsChanged: (f: () => void) => listen('podcasts-changed', () => f()),
   scanDone: (f: (p: { report: ScanReport | null; error: string | null }) => void) => listen<{ report: ScanReport | null; error: string | null }>('scan-done', (e) => f(e.payload)),
 };
 
