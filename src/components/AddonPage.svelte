@@ -1,12 +1,13 @@
 <script lang="ts">
   import { Search, RotateCw, X, Download, Play } from 'lucide-svelte';
   import { api, type AddonPage } from '../lib/api';
+  import { untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { addonIcon, addonIconUrl } from '../lib/addonIcons';
   import Cover from './Cover.svelte';
   import AddonSections from './AddonSections.svelte';
 
-  let { id, browse = '' }: { id: string; browse?: string } = $props();
+  let { id, browse = '', q = '' }: { id: string; browse?: string; q?: string } = $props();
   const addon = $derived(app.addon(id));
   let page = $state<AddonPage | null>(null);
   let error = $state<string | null>(null);
@@ -22,8 +23,10 @@
   }
   $effect(() => { id; browse; load(); });
 
-  async function search(e: Event) {
-    e.preventDefault();
+  // Opened with a search (from "Find in"): run it.
+  $effect(() => { if (q) { query = q; untrack(() => search()); } });
+  async function search(e?: Event) {
+    e?.preventDefault();
     const q = query.trim();
     if (!q) { results = null; return; }
     searching = true;

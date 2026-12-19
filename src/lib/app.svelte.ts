@@ -10,7 +10,7 @@ export type Route =
   | { page: 'podcast'; id: number }
   | { page: 'devices' }
   | { page: 'assistant' }
-  | { page: 'addon'; id: string; browse?: string }
+  | { page: 'addon'; id: string; browse?: string; q?: string }
   | { page: 'albums' }
   | { page: 'album'; id: string }
   | { page: 'tracks' }
@@ -115,6 +115,8 @@ class AppStore {
   favs = $state<Record<number, boolean>>({});
 
   menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  /** Edit info / Auto tag (tracks) and Find album art (album) dialogs. */
+  dialog = $state<{ kind: 'tags'; tracks: Track[]; auto: boolean } | { kind: 'art'; album: Album } | null>(null);
   prompt = $state<{ title: string; value: string; ok: string; resolve: (v: string | null) => void } | null>(null);
   toast = $state<string | null>(null);
   private toastTimer = 0;

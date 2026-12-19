@@ -20,6 +20,9 @@ export interface ProposalTrack {
   trackNo: number | null; durationSec: number; format: string; bitrateKbps: number | null; file: string | null; fromYoutube: boolean;
 }
 export interface ProposalChange { kind: 'retag' | 'remove'; trackIds: number[]; set?: Record<string, string | number>; reason: string; tracks: ProposalTrack[] }
+export interface TagSet { title?: string; artist?: string; albumArtist?: string; album?: string; year?: number; trackNo?: number; discNo?: number }
+export interface TagCandidate { title: string; artist: string; albumArtist: string; album: string; year: number | null; trackNo: number | null; discNo: number | null; releaseType: string; score: number; lengthSec: number | null; cover: string }
+export interface ArtCandidate { source: string; url: string; title: string; artist: string; year: string | null }
 export interface CleanupProposal { id: number; createdAt: number; status: 'open' | 'applied' | 'dismissed'; body: { title: string; changes: ProposalChange[] } }
 export type SmartKind = 'newest' | 'mostPlayed' | 'neverPlayed' | 'favourites';
 export interface Lyrics { synced: boolean; lines: { timeMs: number | null; text: string }[]; source: string }
@@ -195,6 +198,10 @@ export const api = {
   cleanupApply: (id: number, accepted: number[]) => invoke<ApplyReport>('cleanup_apply', { id, accepted }),
   cleanupDismiss: (id: number) => invoke<void>('cleanup_dismiss', { id }),
   albumArtUndo: (albumId: string) => invoke<void>('album_art_undo', { albumId }),
+  tagLookup: (id: number) => invoke<TagCandidate[]>('tag_lookup', { id }),
+  tagsWrite: (ids: number[], set: TagSet) => invoke<{ written: number; failed: string[] }>('tags_write', { ids, set }),
+  albumArtFind: (albumId: string) => invoke<{ hasCover: boolean; candidates: ArtCandidate[] }>('album_art_find', { albumId }),
+  albumArtSave: (albumId: string, url: string) => invoke<{ album: string }>('album_art_save', { albumId, url }),
   addToPlaylist: (id: number, trackIds: number[]) => invoke<void>('add_to_playlist', { id, trackIds }),
   setPlaylistTracks: (id: number, trackIds: number[]) => invoke<void>('set_playlist_tracks', { id, trackIds }),
   playTracks: (ids: number[], start?: number, shuffle?: boolean) => invoke<void>('play_tracks', { ids, start, shuffle }),

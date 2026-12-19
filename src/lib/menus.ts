@@ -55,11 +55,15 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
       { separator: true },
       { label: 'Go to album', action: () => app.navigate({ page: 'album', id: one.albumId }) },
       { label: 'Go to artist', action: () => app.navigate({ page: 'artist', name: one.albumArtist }) },
-      { label: 'Show in folder', action: () => revealItemInDir(one.path) },
-      { label: 'Search on YouTube Music', action: () => app.navigate({ page: 'yt', q: `${one.artist} ${one.title}` }) },
+      { label: 'Find in', submenu: findIn(`${one.artist} ${one.title}`, 'songs', one) },
     );
     if (one.youtubeId) items.push({ label: 'Open on music.youtube.com', action: () => openUrl(ytWatchUrl(one.youtubeId!)) });
   }
+  items.push(
+    { separator: true },
+    { label: one ? 'Edit info…' : `Edit info for ${tracks.length} songs…`, action: () => (app.dialog = { kind: 'tags', tracks, auto: false }) },
+    { label: one ? 'Auto tag…' : `Auto tag ${tracks.length} songs…`, action: () => (app.dialog = { kind: 'tags', tracks, auto: true }) },
+  );
   items.push({ separator: true }, { label: one ? 'Delete from library…' : `Delete ${tracks.length} songs from library…`, danger: true, action: () => deleteTracks(tracks) });
   return extra.length ? [...extra, { separator: true }, ...items] : items;
 }
@@ -87,6 +91,20 @@ export async function deleteAlbum(a: Album) {
   try { reportRemoval(await api.deleteAlbum(a.id)); return true; } catch (e) { app.notify(String(e)); return false; }
 }
 
+/** Find in → YouTube Music, every addon that can search, and the song's folder. */
+function findIn(q: string, tab: 'songs' | 'albums', track?: Track): MenuItem[] {
+  const items: MenuItem[] = [{ label: 'YouTube Music', action: () => app.navigate({ page: 'yt', q, tab }) }];
+  for (const a of app.addons.filter((x) => x.enabled && x.manifest.capabilities.includes('search'))) {
+    items.push({ label: a.manifest.name, action: () => app.navigate({ page: 'addon', id: a.manifest.id, q }) });
+  }
+  if (track) items.push({ separator: true }, { label: 'Show in folder', action: () => revealItemInDir(track.path) });
+  return items;
+}
+
+async function albumTracks(a: Album) {
+  return (await api.album(a.id)).tracks;
+}
+
 async function albumTrackIds(a: Album) {
   return (await api.album(a.id)).tracks.map((t) => t.id);
 }
@@ -103,8 +121,11 @@ export function albumMenu(a: Album): MenuItem[] {
     { label: 'Go to album', action: () => app.navigate({ page: 'album', id: a.id }) },
     { label: 'Go to artist', action: () => app.navigate({ page: 'artist', name: a.artist }) },
     { separator: true },
-    { label: `Search “${a.title}” on YouTube Music`, action: () => app.navigate({ page: 'yt', q: `${a.artist} ${a.title}`, tab: 'albums' }) },
-    { label: `Search “${a.artist}” on YouTube Music`, action: () => app.navigate({ page: 'yt', q: a.artist, tab: 'artists' }) },
+    { label: 'Find in', submenu: [...findIn(`${a.artist} ${a.title}`, 'albums'), { separator: true }, { label: `${a.artist} on YouTube Music`, action: () => app.navigate({ page: 'yt', q: a.artist, tab: 'artists' }) }] },
+    { separator: true },
+    { label: 'Find album art…', action: () => (app.dialog = { kind: 'art', album: a }) },
+    { label: 'Edit album info…', action: async () => (app.dialog = { kind: 'tags', tracks: await albumTracks(a), auto: false }) },
+    { label: 'Auto tag album…', action: async () => (app.dialog = { kind: 'tags', tracks: await albumTracks(a), auto: true }) },
     { separator: true },
     { label: 'Delete album…', danger: true, action: async () => { if ((await deleteAlbum(a)) && app.route.page === 'album' && app.route.id === a.id) app.back(); } },
   ];

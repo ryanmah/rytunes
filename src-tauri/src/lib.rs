@@ -12,6 +12,7 @@ mod library;
 mod nts;
 mod opus;
 mod matching;
+mod tagging;
 mod player;
 mod podcasts;
 mod radio;
@@ -1554,6 +1555,7 @@ fn addon_download_files(app: &AppHandle, m: &addons::Manifest, items: Vec<addons
                 album: Some(meta.album.clone()).filter(|s| !s.is_empty()),
                 year: meta.year.map(|y| y as u32),
                 track_no: meta.track_no,
+                disc_no: meta.disc_no,
             };
             cleanup::write_tags(&file, &set).map_err(|e| format!("tags: {e}"))?;
             let placed = match import::place(&file, &root)? {
@@ -1862,6 +1864,45 @@ fn cleanup_dismiss(app: AppHandle, state: State<AppState>, id: i64) -> Res<()> {
     Ok(())
 }
 
+/// MusicBrainz suggestions for a library song's tags.
+#[tauri::command]
+async fn tag_lookup(state: State<'_, AppState>, id: i64) -> Res<Vec<tagging::Candidate>> {
+    let mut t = state.library.lock().track(id).map_err(err)?.ok_or("Song not found")?;
+    // A title that's really the file name gets its track number dropped.
+    let stem = std::path::Path::new(&t.path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    if stem == t.title {
+        t.title = tagging::clean_title(&t.title);
+    }
+    tagging::lookup(&t).await
+}
+
+/// Writes the given tags into songs' files.
+#[tauri::command]
+async fn tags_write(app: AppHandle, ids: Vec<i64>, set: cleanup::TagSet) -> Res<serde_json::Value> {
+    let ids: Vec<i64> = ids.into_iter().filter(|i| *i > 0).collect();
+    let (n, failed) = tauri::async_runtime::spawn_blocking(move || cleanup::retag(&app, &ids, &set)).await.map_err(err)?;
+    Ok(serde_json::json!({ "written": n, "failed": failed }))
+}
+
+#[tauri::command]
+async fn album_art_find(state: State<'_, AppState>, album_id: String) -> Res<serde_json::Value> {
+    let a = state.library.lock().album(&album_id).map_err(err)?.ok_or("Album not found")?;
+    let has = state
+        .library
+        .lock()
+        .track(a.cover_track_id)
+        .ok()
+        .flatten()
+        .is_some_and(|t| covers::find_cover_bytes(std::path::Path::new(&t.path)).is_some());
+    let found = cleanup::find_art(&a.artist, &a.title).await;
+    Ok(serde_json::json!({ "hasCover": has, "candidates": found }))
+}
+
+#[tauri::command]
+async fn album_art_save(app: AppHandle, album_id: String, url: String) -> Res<serde_json::Value> {
+    cleanup::set_art(&app, &album_id, &url).await
+}
+
 #[tauri::command]
 fn album_art_undo(app: AppHandle, album_id: String) -> Res<()> {
     cleanup::undo_art(&app, &album_id)
@@ -2154,6 +2195,10 @@ pub fn run() {
             cleanup_apply,
             cleanup_dismiss,
             album_art_undo,
+            tag_lookup,
+            tags_write,
+            album_art_find,
+            album_art_save,
             rescan,
             albums,
             album,

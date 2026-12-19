@@ -166,7 +166,11 @@ pub async fn find_art(artist: &str, album: &str) -> Vec<ArtCandidate> {
     let http = crate::podcasts::http();
     let mut out = vec![];
     let term = format!("{artist} {album}");
-    let itunes = format!("https://itunes.apple.com/search?media=music&entity=album&limit=6&term={}", urlencoding::encode(&term));
+    // Debug builds: RYTUNES_ART_TEST points both lookups at a local stand-in.
+    let test = if cfg!(debug_assertions) { std::env::var("RYTUNES_ART_TEST").ok() } else { None };
+    let itunes_base = test.clone().unwrap_or_else(|| "https://itunes.apple.com".into());
+    let mb_base = test.unwrap_or_else(|| "https://musicbrainz.org".into());
+    let itunes = format!("{itunes_base}/search?media=music&entity=album&limit=6&term={}", urlencoding::encode(&term));
     if let Ok(r) = http.get(&itunes).send().await {
         if let Ok(v) = r.json::<Value>().await {
             for x in v["results"].as_array().into_iter().flatten() {
@@ -182,7 +186,7 @@ pub async fn find_art(artist: &str, album: &str) -> Vec<ArtCandidate> {
         }
     }
     let q = format!("release:\"{}\" AND artist:\"{}\"", album.replace('"', ""), artist.replace('"', ""));
-    let mb = format!("https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=5&query={}", urlencoding::encode(&q));
+    let mb = format!("{mb_base}/ws/2/release-group/?fmt=json&limit=5&query={}", urlencoding::encode(&q));
     if let Ok(r) = http.get(&mb).send().await {
         if let Ok(v) = r.json::<Value>().await {
             for g in v["release-groups"].as_array().into_iter().flatten() {
@@ -284,11 +288,13 @@ pub struct TagSet {
     pub year: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub track_no: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disc_no: Option<u32>,
 }
 
 impl TagSet {
     fn is_empty(&self) -> bool {
-        self.title.is_none() && self.artist.is_none() && self.album_artist.is_none() && self.album.is_none() && self.year.is_none() && self.track_no.is_none()
+        self.title.is_none() && self.artist.is_none() && self.album_artist.is_none() && self.album.is_none() && self.year.is_none() && self.track_no.is_none() && self.disc_no.is_none()
     }
 }
 
@@ -376,8 +382,30 @@ pub(crate) fn write_tags(path: &Path, set: &TagSet) -> anyhow::Result<()> {
     if let Some(v) = set.track_no {
         tag.set_track(v);
     }
+    if let Some(v) = set.disc_no {
+        tag.set_disk(v);
+    }
     tag.save_to_path(path, WriteOptions::default())?;
     Ok(())
+}
+
+/// Writes tags to library songs and re-reads them. Returns (written, failures).
+pub fn retag(app: &AppHandle, ids: &[i64], set: &TagSet) -> (usize, Vec<String>) {
+    let state = app.state::<AppState>();
+    let paths = state.library.lock().track_paths(ids).unwrap_or_default();
+    let (mut n, mut failed) = (0, vec![]);
+    for (_, path) in paths {
+        let p = Path::new(&path);
+        match write_tags(p, set) {
+            Ok(()) => {
+                let _ = state.library.lock().import_file(p);
+                n += 1;
+            }
+            Err(e) => failed.push(format!("{}: {e}", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())),
+        }
+    }
+    let _ = app.emit("library-changed", ());
+    (n, failed)
 }
 
 /// Applies the chosen changes (by index) of a stored proposal.

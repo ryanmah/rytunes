@@ -1,4 +1,6 @@
 <script lang="ts">
+  import TagDialog from './components/TagDialog.svelte';
+  import ArtDialog from './components/ArtDialog.svelte';
   import { onMount } from 'svelte';
   import { api } from './lib/api';
   import { app } from './lib/app.svelte';
@@ -91,7 +93,7 @@
         {:else if app.route.page === 'assistant'}
           <AssistantPage />
         {:else if app.route.page === 'addon'}
-          {#key `${app.route.id}|${app.route.browse ?? ''}`}<AddonPage id={app.route.id} browse={app.route.browse ?? ''} />{/key}
+          {#key `${app.route.id}|${app.route.browse ?? ''}|${app.route.q ?? ''}`}<AddonPage id={app.route.id} browse={app.route.browse ?? ''} q={app.route.q ?? ''} />{/key}
         {:else if app.route.page === 'podcasts'}
           <PodcastsPage />
         {:else if app.route.page === 'podcast'}
@@ -140,6 +142,12 @@
 </div>
 <ContextMenu />
 <Overlays />
+
+{#if app.dialog?.kind === 'tags'}
+  {#key app.dialog}<TagDialog tracks={app.dialog.tracks} auto={app.dialog.auto} />{/key}
+{:else if app.dialog?.kind === 'art'}
+  {#key app.dialog}<ArtDialog album={app.dialog.album} />{/key}
+{/if}
 
 <style>
   .dropzone { position: fixed; inset: 0; z-index: 900; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; pointer-events: none; }
