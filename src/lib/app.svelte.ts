@@ -70,6 +70,8 @@ class AppStore {
   albums = $state<Album[]>([]);
   playlists = $state<Playlist[]>([]);
   aiPlaylists = $state<AiPlaylist[]>([]);
+  /** Keep playing similar music when the queue runs out. */
+  autoplay = $state(false);
   /** Bumped per album when its cover changes. */
   coverRevs = $state<Record<string, number>>({});
   info = $state<LibraryInfo | null>(null);

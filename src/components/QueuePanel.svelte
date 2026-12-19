@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { X, AudioLines, ListPlus, Eraser } from 'lucide-svelte';
+  import { X, AudioLines, ListPlus, Eraser, Infinity as InfinityIcon } from 'lucide-svelte';
   import { api, fmtTime } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { trackMenu } from '../lib/menus';
@@ -15,6 +15,7 @@
     await app.refreshPlaylists();
     app.notify(`Saved “${name}”`);
   }
+  $effect(() => { api.listenbrainzStatus().then((s) => (app.autoplay = s.autoplay)); });
   const remaining = $derived(app.player.queue.slice((app.player.index ?? -1) + 1).reduce((n, t) => n + t.durationMs, 0));
 </script>
 
@@ -31,6 +32,11 @@
     <button class="pill" disabled={!app.player.queue.length} onclick={saveAsPlaylist}><ListPlus size={14} /> Save as playlist</button>
     <button class="pill" disabled={app.player.queue.length < 2} onclick={() => api.clearQueue()}><Eraser size={14} /> Clear</button>
   </div>
+  <label class="auto" title="When the queue is about to run out, add songs by similar artists: your library first, then YouTube Music">
+    <InfinityIcon size={15} />
+    <span>Keep playing similar music</span>
+    <input type="checkbox" checked={app.autoplay} onchange={(e) => { app.autoplay = (e.currentTarget as HTMLInputElement).checked; api.setAutoplay(app.autoplay); }} />
+  </label>
   <div class="list" role="list" bind:this={listEl}>
     {#if app.player.queue.length === 0}
       <p class="empty">Nothing queued. Play an album, or right-click tracks and choose Play next or Add to queue.</p>
@@ -56,6 +62,9 @@
 </aside>
 
 <style>
+  .auto { display: flex; align-items: center; gap: 8px; margin: 0 20px 10px; padding: 8px 12px; border-radius: 10px; background: var(--bg-control); font-size: 13px; cursor: pointer; }
+  .auto span { flex: 1; }
+  .auto input { accent-color: var(--accent); }
   aside {
     width: 340px; flex-shrink: 0; background: var(--bg-panel); border-left: 1px solid var(--border-subtle);
     display: flex; flex-direction: column; min-height: 0;

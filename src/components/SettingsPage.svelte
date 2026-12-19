@@ -69,6 +69,18 @@
     catch (err) { app.notify(String(err)); }
     finally { addonBusy = false; }
   }
+  // ListenBrainz.
+  let lb = $state<{ connected: boolean; user: string; autoplay: boolean } | null>(null);
+  let lbToken = $state('');
+  let lbBusy = $state(false);
+  $effect(() => { api.listenbrainzStatus().then((s) => { lb = s; app.autoplay = s.autoplay; }); });
+  async function connectLb() {
+    lbBusy = true;
+    try { const u = await api.listenbrainzConnect(lbToken); lbToken = ''; app.notify(`Connected to ListenBrainz as ${u}`); lb = await api.listenbrainzStatus(); }
+    catch (e) { app.notify(String(e)); }
+    finally { lbBusy = false; }
+  }
+  async function disconnectLb() { await api.listenbrainzDisconnect(); lb = await api.listenbrainzStatus(); }
   async function installAddonFile() {
     const path = await open({ title: 'Install an addon', multiple: false, directory: false, filters: [{ name: 'ryTunes addon', extensions: ['zip'] }] });
     if (!path || Array.isArray(path)) return;
@@ -176,6 +188,33 @@
     <div class="links">
       {#if upd?.latest}<button class="link" onclick={() => openUrl(upd!.latest!.page)}><ExternalLink size={12} /> See all builds on GitHub</button>{/if}
       <button class="link" onclick={async () => { const f = await api.logFile(); if (f) revealItemInDir(f); else app.notify('No log file yet'); }}><FolderOpen size={12} /> Show log file</button>
+    </div>
+  </section>
+  <section>
+    <h2>ListenBrainz</h2>
+    <div class="field">
+      <div>
+        <div class="label">Record what you play</div>
+        <div class="value">
+          {#if lb?.connected}Connected as <b>{lb.user}</b>. Songs are recorded once half has played (or 4 minutes); radio and podcasts aren't.
+          {:else}ListenBrainz is a free, open service that keeps your listening history (like Last.fm). Paste your user token from your ListenBrainz settings.{/if}
+        </div>
+        {#if !lb?.connected}
+          <form class="lbform" onsubmit={(e) => { e.preventDefault(); connectLb(); }}>
+            <input type="password" autocomplete="off" placeholder="ListenBrainz user token" bind:value={lbToken} />
+            <button class="pill small selected" type="submit" disabled={!lbToken.trim() || lbBusy}>{lbBusy ? 'Checking…' : 'Connect'}</button>
+            <button class="pill small" type="button" onclick={() => openUrl('https://listenbrainz.org/settings/')}><ExternalLink size={12} /> Get your token</button>
+          </form>
+        {/if}
+      </div>
+      {#if lb?.connected}<button class="pill" onclick={disconnectLb}>Disconnect</button>{/if}
+    </div>
+    <div class="field">
+      <div>
+        <div class="label">Keep playing similar music</div>
+        <div class="value">When the queue is about to run out, add songs by similar artists (from ListenBrainz, or YouTube Music): your library first, then YouTube Music. Also on the queue panel.</div>
+      </div>
+      <label class="check"><input type="checkbox" checked={app.autoplay} onchange={(e) => { app.autoplay = (e.currentTarget as HTMLInputElement).checked; api.setAutoplay(app.autoplay); }} /> On</label>
     </div>
   </section>
   <section>
@@ -355,6 +394,8 @@
 </div>
 
 <style>
+  .lbform { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
+  .lbform input { height: 32px; width: 300px; border-radius: 8px; background: var(--bg-input); border: 1px solid var(--border-subtle); padding: 0 10px; font-size: 13px; outline: none; }
   .page { padding: 4px var(--pad-x) 48px; max-width: 900px; }
   h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.6px; margin: 8px 0 28px; }
   h2 { font-size: 15px; font-weight: 700; margin: 0 0 12px; }

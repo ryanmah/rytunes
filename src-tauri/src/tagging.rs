@@ -45,6 +45,11 @@ async fn get(path_and_query: &str) -> Result<Value, String> {
     r.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())
 }
 
+/// A MusicBrainz request (rate-limited like the rest).
+pub async fn get_json(path_and_query: &str) -> Result<Value, String> {
+    get(path_and_query).await
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Candidate {

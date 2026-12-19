@@ -1293,6 +1293,11 @@ impl Library {
         }))
     }
 
+    /// A library artist's songs (by artist or album artist, any case).
+    pub fn tracks_by_artist(&self, name: &str) -> Result<Vec<Track>> {
+        self.query_tracks("WHERE LOWER(artist) = LOWER(?1) OR LOWER(album_artist) = LOWER(?1) LIMIT 300", [name])
+    }
+
     // ---- AI playlists ------------------------------------------------------
 
     pub fn ai_playlists(&self) -> Result<Vec<AiPlaylist>> {

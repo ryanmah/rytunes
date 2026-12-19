@@ -13,6 +13,7 @@ mod nts;
 mod opus;
 mod matching;
 mod tagging;
+mod scrobble;
 mod player;
 mod podcasts;
 mod radio;
@@ -1903,6 +1904,45 @@ async fn album_art_save(app: AppHandle, album_id: String, url: String) -> Res<se
     cleanup::set_art(&app, &album_id, &url).await
 }
 
+/// ListenBrainz connection and the autoplay switch.
+#[tauri::command]
+fn listenbrainz_status(state: State<AppState>) -> serde_json::Value {
+    serde_json::json!({
+        "connected": scrobble::token().is_some(),
+        "user": state.library.lock().setting("listenbrainz_user").unwrap_or_default(),
+        "autoplay": state.library.lock().setting(scrobble::AUTOPLAY_KEY).as_deref() == Some("1"),
+    })
+}
+
+#[tauri::command]
+async fn listenbrainz_connect(state: State<'_, AppState>, token: String) -> Res<String> {
+    let t = token.trim().to_string();
+    let tok = t.clone();
+    let user = tauri::async_runtime::spawn_blocking(move || scrobble::validate(&tok)).await.map_err(err)??;
+    scrobble::set_token(Some(&t))?;
+    state.library.lock().set_setting("listenbrainz_user", &user).map_err(err)?;
+    Ok(user)
+}
+
+#[tauri::command]
+fn listenbrainz_disconnect(state: State<AppState>) -> Res<()> {
+    scrobble::set_token(None)?;
+    state.library.lock().set_setting("listenbrainz_user", "").map_err(err)
+}
+
+#[tauri::command]
+fn set_autoplay(app: AppHandle, state: State<AppState>, on: bool) -> Res<()> {
+    state.library.lock().set_setting(scrobble::AUTOPLAY_KEY, if on { "1" } else { "0" }).map_err(err)?;
+    // Switched on while the last song plays: fill now.
+    if on {
+        let s = state.player.state();
+        if let Some(i) = s.index {
+            scrobble::maybe_fill(&app, &s.queue, i);
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn album_art_undo(app: AppHandle, album_id: String) -> Res<()> {
     cleanup::undo_art(&app, &album_id)
@@ -2115,6 +2155,11 @@ pub fn run() {
                     let mut last = last_index.lock();
                     if now != *last {
                         prefetch_next(&handle, s);
+                        // A new song started: ListenBrainz "now playing", and more music if it's the last one.
+                        if let (Some((i, _)), true) = (&now, s.playing || s.loading) {
+                            scrobble::now_playing(&s.queue[*i]);
+                            scrobble::maybe_fill(&handle, &s.queue, *i);
+                        }
                         *last = now;
                     }
                     drop(last);
@@ -2127,6 +2172,7 @@ pub fn run() {
                         log::warn!("recording play: {e}");
                     }
                     let _ = played_handle.emit("track-played", t.id);
+                    scrobble::listen(t);
                 }),
                 Box::new(move |t: &Track| resolve_track(&resolve_handle, &yt_cache, t)),
             );
@@ -2195,6 +2241,10 @@ pub fn run() {
             cleanup_apply,
             cleanup_dismiss,
             album_art_undo,
+            listenbrainz_status,
+            listenbrainz_connect,
+            listenbrainz_disconnect,
+            set_autoplay,
             tag_lookup,
             tags_write,
             album_art_find,
