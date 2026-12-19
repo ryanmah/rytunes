@@ -85,11 +85,7 @@
 <div class="page">
   <div class="overline">My collection</div>
   <h1>Devices</h1>
-  <p class="lead">Keep your Innioasis player's firmware up to date, and copy your music to a player or memory card plugged in over USB. On the Innioasis Y2, turn on USB storage on the player before syncing music.</p>
-
-  <InnioasisPanel />
-
-  <h2 class="sync-h">Music sync</h2>
+  <p class="lead">Copy your music to a player or memory card plugged in over USB. On the Innioasis Y2, turn on USB storage on the player first. When an Innioasis player is plugged in, its firmware updates show up here too.</p>
 
   <div class="split">
     <aside>
@@ -187,12 +183,13 @@
       {/if}
     </section>
   </div>
+
+  <InnioasisPanel />
 </div>
 
 <style>
   .page { padding: 4px var(--pad-x) 48px; }
   h1 { font-size: 44px; font-weight: 800; letter-spacing: -1.2px; margin: 8px 0 8px; }
-  .sync-h { font-size: 20px; font-weight: 800; margin: 0 0 12px; }
   .lead { color: var(--text-secondary); margin: 0 0 24px; max-width: 720px; line-height: 1.5; }
   .split { display: flex; gap: 24px; align-items: flex-start; }
   aside { width: 300px; flex-shrink: 0; background: var(--bg-card); border-radius: 12px; padding: 12px; border: 1px solid rgba(255, 255, 255, 0.06); }

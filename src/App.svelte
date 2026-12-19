@@ -70,6 +70,13 @@
     else if (e.altKey && e.key === 'ArrowRight') app.forward();
     else if ((e.ctrlKey || e.metaKey) && e.key === 'ArrowRight') api.next();
     else if ((e.ctrlKey || e.metaKey) && e.key === 'ArrowLeft') api.previous();
+    else if ((e.ctrlKey || e.metaKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      api.setVolume(Math.min(1, Math.max(0, app.player.volume + (e.key === 'ArrowUp' ? 0.05 : -0.05))));
+    }
+    else if (e.key === 'MediaPlayPause') api.togglePause();
+    else if (e.key === 'MediaTrackNext') api.next();
+    else if (e.key === 'MediaTrackPrevious') api.previous();
     else if ((e.ctrlKey || e.metaKey) && e.key === 'f') { e.preventDefault(); document.querySelector<HTMLInputElement>('header input')?.focus(); }
   }
 </script>

@@ -146,6 +146,9 @@ function trackItem(t, album, bought) {
     // "b:" marks a bought song: its download uses Qobuz's download intent.
     play: t.streamable === false ? null : { via: "resolve", url: (bought ? "b:" : "") + t.id },
     download: canDownload,
+    albumBrowse: album.id ? `${bought ? "bought" : "album"}:${album.id}` : null,
+    artistBrowse: (t.performer && t.performer.id) || (album.artist && album.artist.id) ? `artist:${(t.performer && t.performer.id) || album.artist.id}` : null,
+    link: `https://open.qobuz.com/track/${t.id}`,
     meta: {
       artist,
       album: album.title || "",

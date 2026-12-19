@@ -3,6 +3,8 @@
   import { api, type AddonInfo, type AddonItem, type AddonSection } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import Cover from './Cover.svelte';
+  import { linkItems } from '../lib/links';
+  import type { MenuItem } from '../lib/app.svelte';
 
   let { addon, sections = $bindable(), context = '' }: { addon: AddonInfo; sections: AddonSection[]; context?: string } = $props();
   let loadingMore = $state<number | null>(null);
@@ -47,13 +49,27 @@
     } catch (e) { app.notify(String(e)); }
     finally { loadingMore = null; }
   }
+  // The same menu YouTube Music songs have: play, queue, download, go to, link.
   function menu(e: MouseEvent, sec: AddonSection, i: number) {
     const it = sec.items[i];
-    app.openMenu(e, [
-      ...(it.play ? [{ label: isCurrent(it) && app.player.playing ? 'Pause' : 'Play', action: () => play(sec, i) }] : []),
-      ...(it.browse ? [{ label: 'Open', action: () => open(it) }] : []),
-      ...(it.download ? [{ label: 'Download to library', action: () => download([it]) }] : []),
-    ]);
+    const name = addon.manifest.name;
+    const ctx = context || sec.title || name;
+    const go = (browse: string) => app.navigate({ page: 'addon', id: addon.manifest.id, browse });
+    const queue = (next: boolean) => api.addonEnqueue(addon.manifest.id, name, [it], ctx, next)
+      .then(() => app.notify(next ? 'Playing next' : 'Added to queue')).catch((err) => app.notify(String(err)));
+    const items: MenuItem[] = [];
+    if (it.play) {
+      items.push({ label: isCurrent(it) && app.player.playing ? 'Pause' : 'Play', action: () => play(sec, i) });
+      if (!it.live) items.push({ label: 'Play next', action: () => queue(true) }, { label: 'Add to queue', action: () => queue(false) });
+    }
+    if (it.download) items.push({ separator: true }, { label: 'Download to library', action: () => download([it]) });
+    const nav: MenuItem[] = [];
+    if (it.albumBrowse) nav.push({ label: 'Go to album', action: () => go(it.albumBrowse!) });
+    if (it.artistBrowse) nav.push({ label: it.meta ? 'Go to artist' : 'Go to show', action: () => go(it.artistBrowse!) });
+    if (it.browse && it.browse !== it.artistBrowse && it.browse !== it.albumBrowse) nav.push({ label: 'Open', action: () => open(it) });
+    if (it.link) nav.push(...linkItems(it.link, `Open on ${name}`));
+    if (nav.length) items.push({ separator: true }, ...nav);
+    if (items.length) app.openMenu(e, items);
   }
   function download(items: AddonItem[]) {
     api.addonDownload(addon.manifest.id, items).then((n) => app.notify(`Downloading ${n} ${n === 1 ? 'song' : 'songs'}`)).catch((e) => app.notify(String(e)));

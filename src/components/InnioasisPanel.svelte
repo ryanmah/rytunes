@@ -32,7 +32,7 @@
     finally { loading = false; }
   }
   $effect(() => {
-    untrack(async () => { await loadSetup(); loadCatalogue(); });
+    untrack(() => loadSetup());
     const poll = () => api.innioasisDetect().then((d) => (detected = d)).catch(() => {});
     poll();
     const t = setInterval(poll, 3000);
@@ -88,6 +88,8 @@
   async function openUpdater() {
     try { await api.innioasisInstall('', model, '', ''); } catch (e) { app.notify(String(e)); }
   }
+
+  $effect(() => { if (detected.state !== 'none' && !packages && !loading && !loadError) untrack(() => loadCatalogue()); });
 
   const official = $derived(packages?.filter((p) => p.official) ?? []);
   const community = $derived(packages?.filter((p) => !p.official) ?? []);
@@ -154,6 +156,8 @@
   </div>
 {/snippet}
 
+<!-- Only while an Innioasis player is plugged in. -->
+{#if detected.state !== 'none'}
 <section class="innio">
   <div class="head">
     <div class="dev-ico" class:on={status.on}><Cpu size={22} /></div>
@@ -169,8 +173,6 @@
 
   {#if detected.state === 'on'}
     <p class="hint">To install firmware, Innioasis Updater will ask you to switch the player off and plug it back in.</p>
-  {:else if detected.state === 'none'}
-    <p class="hint">Plug your {model} in to install firmware. You can download firmware now and install it later.</p>
   {/if}
 
   {#if setup}
@@ -205,9 +207,10 @@
     <p class="src">From the community firmware catalogue used by Innioasis Updater. Downloads go to {setup?.firmwareDir ?? 'your Downloads folder'}. Community firmware is made by volunteers; installing any firmware replaces what's on the player.</p>
   {/if}
 </section>
+{/if}
 
 <style>
-  .innio { background: var(--bg-card); border-radius: 12px; padding: 18px 20px; border: 1px solid rgba(255, 255, 255, 0.06); margin-bottom: 24px; }
+  .innio { background: var(--bg-card); border-radius: 12px; padding: 18px 20px; border: 1px solid rgba(255, 255, 255, 0.06); margin-top: 24px; }
   .head { display: flex; align-items: center; gap: 14px; }
   .dev-ico { width: 44px; height: 44px; border-radius: 10px; background: var(--bg-control-active); display: flex; align-items: center; justify-content: center; color: var(--text-tertiary); }
   .dev-ico.on { color: #fff; }

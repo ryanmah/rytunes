@@ -92,6 +92,12 @@
     finally { addonBusy = false; }
   }
   let openSettings = $state<string | null>(null);
+  let keys = $state<Awaited<ReturnType<typeof api.shortcutsGet>> | null>(null);
+  $effect(() => { api.shortcutsGet().then((k) => (keys = k)).catch(() => {}); });
+  async function setKeys(change: { mediaKeys?: boolean; global?: boolean }) {
+    try { keys = await api.shortcutsSet({ mediaKeys: keys?.mediaKeys ?? true, global: keys?.global ?? true, ...change }); }
+    catch (e) { app.notify(String(e)); }
+  }
   async function toggleAddon(id: string, enabled: boolean) {
     try { await api.addonSetEnabled(id, enabled); } catch (e) { app.notify(String(e)); }
     await app.loadAddons();
@@ -196,6 +202,27 @@
       {#if upd?.latest}<button class="link" use:link={upd!.latest!.page}><ExternalLink size={12} /> See all builds on GitHub</button>{/if}
       <button class="link" onclick={async () => { const f = await api.logFile(); if (f) revealItemInDir(f); else app.notify('No log file yet'); }}><FolderOpen size={12} /> Show log file</button>
     </div>
+  </section>
+  <section>
+    <h2>Keyboard shortcuts</h2>
+    <div class="field">
+      <div>
+        <div class="label">Media keys</div>
+        <div class="value">Your keyboard’s play/pause, next, previous and stop keys control ryTunes, even when it isn’t in front. Turn off if another app should get them.</div>
+      </div>
+      <label class="check"><input type="checkbox" checked={keys?.mediaKeys ?? true} onchange={(e) => setKeys({ mediaKeys: (e.currentTarget as HTMLInputElement).checked })} /> On</label>
+    </div>
+    <div class="field">
+      <div>
+        <div class="label">Shortcuts in any app</div>
+        <div class="value">Ctrl+Alt+Shift with Space play/pause · → next · ← previous · ↑/↓ volume</div>
+      </div>
+      <label class="check"><input type="checkbox" checked={keys?.global ?? true} onchange={(e) => setKeys({ global: (e.currentTarget as HTMLInputElement).checked })} /> On</label>
+    </div>
+    {#if keys?.unavailable.length}
+      <p class="note">Couldn’t set up: {keys.unavailable.join(', ')}. Another app may be using it, or the keyboard doesn’t have that key.</p>
+    {/if}
+    <p class="note">In ryTunes: Space play/pause · Ctrl+→ next · Ctrl+← previous · Ctrl+↑/↓ volume · Ctrl+F search · Alt+←/→ back and forward. On a Mac, Cmd instead of Ctrl.</p>
   </section>
   <section>
     <h2>ListenBrainz</h2>

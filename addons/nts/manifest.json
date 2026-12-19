@@ -2,14 +2,29 @@
   "id": "nts",
   "name": "NTS",
   "description": "NTS Radio: two live channels, Infinite Mixtapes and the full show archive.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "protocol": 2,
   "icon": "lucide:radio-tower",
   "searchHint": "Search NTS shows and episodes",
-  "capabilities": ["home", "search"],
+  "capabilities": [
+    "home",
+    "search"
+  ],
   "main": "main.js",
-  "permissions": ["www.nts.live"],
+  "permissions": [
+    "www.nts.live"
+  ],
   "help": "Live channels and Infinite Mixtapes stream straight from NTS. Archived episodes play from NTS's SoundCloud or Mixcloud uploads. The show list is kept for a week; Refresh shows fetches it again.",
-  "actions": [{ "id": "refreshShows", "label": "Refresh shows" }],
-  "links": [{ "label": "nts.live", "url": "https://www.nts.live" }]
+  "actions": [
+    {
+      "id": "refreshShows",
+      "label": "Refresh shows"
+    }
+  ],
+  "links": [
+    {
+      "label": "nts.live",
+      "url": "https://www.nts.live"
+    }
+  ]
 }

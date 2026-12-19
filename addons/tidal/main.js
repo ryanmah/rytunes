@@ -160,6 +160,9 @@ function trackItem(t, album) {
     duration: t.duration || 0,
     play: playable ? { via: "resolve", url: String(t.id) } : null,
     download: playable && streamDownloads(),
+    albumBrowse: album.id ? `album:${album.id}` : null,
+    artistBrowse: (t.artist && t.artist.id) || (t.artists && t.artists[0] && t.artists[0].id) ? `artist:${(t.artist && t.artist.id) || t.artists[0].id}` : null,
+    link: `https://tidal.com/browse/track/${t.id}`,
     meta: {
       artist,
       album: album.title || "",

@@ -95,6 +95,9 @@ function trackItem(t, album) {
     duration: Math.round((t.duration_ms || 0) / 1000),
     play: { via: "match" },
     download: true,
+    albumBrowse: album.id ? `album:${album.id}` : null,
+    artistBrowse: t.artists && t.artists[0] && t.artists[0].id ? `artist:${t.artists[0].id}` : null,
+    link: t.id ? `https://open.spotify.com/track/${t.id}` : null,
     meta: {
       artist: names(t.artists),
       album: album.name || "",

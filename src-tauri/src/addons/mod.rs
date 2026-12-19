@@ -123,6 +123,11 @@ pub struct Item {
     pub meta: Option<Meta>,
     /// Whether the song can be downloaded into the library.
     pub download: bool,
+    /// The addon's page for the song's album and artist (browse ids).
+    pub album_browse: Option<String>,
+    pub artist_browse: Option<String>,
+    /// The song or item on the service's own website.
+    pub link: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -234,6 +239,9 @@ pub fn sanitize_for(mut page: Page, script: bool) -> Page {
         }
         for it in &mut sec.items {
             clean(&mut it.image);
+            if it.link.as_deref().is_some_and(|l| !l.starts_with("https://")) {
+                it.link = None;
+            }
             let ok = |p: &Play| match p.via.as_str() {
                 "direct" | "ytdlp" => is_web(&p.url),
                 "resolve" => script && !p.url.is_empty(),

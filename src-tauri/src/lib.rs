@@ -13,6 +13,7 @@ mod nts;
 mod opus;
 mod dash;
 mod innioasis;
+mod shortcuts;
 mod matching;
 mod tagging;
 mod scrobble;
@@ -51,6 +52,8 @@ type UrlCache = Mutex<HashMap<String, (String, HashMap<String, String>, std::tim
 const URL_TTL: Duration = Duration::from_secs(4 * 3600);
 
 struct AppState {
+    /// System-wide shortcuts another app already holds.
+    shortcut_issues: Mutex<Vec<String>>,
     sync_cancel: Arc<AtomicBool>,
     syncing: Arc<AtomicBool>,
     nts: nts::Client,
@@ -1067,6 +1070,21 @@ async fn mini_player(app: AppHandle, state: State<'_, AppState>, open: bool) -> 
 }
 
 #[tauri::command]
+async fn shortcuts_get(app: AppHandle, state: State<'_, AppState>) -> Res<shortcuts::Status> {
+    let settings = shortcuts::load(&app);
+    let unavailable = state.shortcut_issues.lock().clone();
+    Ok(shortcuts::Status { settings, unavailable })
+}
+
+#[tauri::command]
+async fn shortcuts_set(app: AppHandle, state: State<'_, AppState>, settings: shortcuts::Settings) -> Res<shortcuts::Status> {
+    state.library.lock().set_setting(shortcuts::KEY, &serde_json::to_string(&settings).map_err(err)?).map_err(err)?;
+    let unavailable = shortcuts::apply(&app, &settings);
+    *state.shortcut_issues.lock() = unavailable.clone();
+    Ok(shortcuts::Status { settings, unavailable })
+}
+
+#[tauri::command]
 async fn innioasis_detect() -> Res<innioasis::Detected> {
     tauri::async_runtime::spawn_blocking(innioasis::detect).await.map_err(err)
 }
@@ -1523,10 +1541,23 @@ fn install_bundled(app: &AppHandle) {
     let lib = state.library.lock();
     let mut done: Vec<String> = lib.setting(BUNDLED_KEY).and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
     for (id, files) in [("nts", NTS)] {
+        let mut list = installed_addons(&lib);
         if done.iter().any(|d| d == id) {
+            // Already offered: update it if this ryTunes carries a newer one.
+            let bundled = files.iter().find(|(n, _)| *n == "manifest.json").and_then(|(_, b)| serde_json::from_slice::<addons::Manifest>(b).ok()).map(|m| m.version).unwrap_or_default();
+            if let Some(a) = list.iter_mut().find(|a| a.manifest.id == id && a.manifest.kind == "script") {
+                if newer(&bundled, &a.manifest.version) {
+                    match addons::script::install_files(files) {
+                        Ok(m) => {
+                            a.manifest = m;
+                            let _ = lib.set_setting(ADDONS_KEY, &serde_json::to_string(&list).unwrap_or_default());
+                        }
+                        Err(e) => log::warn!("couldn't update the bundled {id} addon: {e:#}"),
+                    }
+                }
+            }
             continue;
         }
-        let mut list = installed_addons(&lib);
         if !list.iter().any(|a| a.manifest.id == id) {
             match addons::script::install_files(files) {
                 Ok(m) => {
@@ -1543,6 +1574,12 @@ fn install_bundled(app: &AppHandle) {
         done.push(id.to_string());
     }
     let _ = lib.set_setting(BUNDLED_KEY, &serde_json::to_string(&done).unwrap_or_default());
+}
+
+/// Whether version `a` is newer than `b` ("1.10.0" > "1.9.2").
+fn newer(a: &str, b: &str) -> bool {
+    let parts = |v: &str| v.split('.').map(|x| x.trim().parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    parts(a) > parts(b)
 }
 
 #[tauri::command]
@@ -1834,7 +1871,31 @@ fn addon_download_files(app: &AppHandle, m: &addons::Manifest, items: Vec<addons
 async fn addon_play(state: State<'_, AppState>, addon: String, addon_name: String, items: Vec<addons::Item>, start: usize, context: String) -> Res<()> {
     let target = items.get(start).map(|i| i.id.clone());
     let playable: Vec<&addons::Item> = items.iter().filter(|i| i.play.is_some()).collect();
-    let queue: Vec<Track> = playable
+    let queue = addon_tracks(&addon, &addon_name, &playable, &context);
+    if queue.is_empty() {
+        return Err("Nothing here can be played.".into());
+    }
+    let start = target.and_then(|t| playable.iter().position(|i| i.id == t)).unwrap_or(0);
+    state.player.send(Command::Load { queue, start });
+    Ok(())
+}
+
+/// Adds addon songs to the queue: next, or at the end.
+#[tauri::command]
+async fn addon_enqueue(state: State<'_, AppState>, addon: String, addon_name: String, items: Vec<addons::Item>, context: String, next: bool) -> Res<()> {
+    let playable: Vec<&addons::Item> = items.iter().filter(|i| i.play.is_some()).collect();
+    let tracks = addon_tracks(&addon, &addon_name, &playable, &context);
+    if tracks.is_empty() {
+        return Err("Nothing here can be played.".into());
+    }
+    state.player.send(Command::Enqueue { tracks, next });
+    Ok(())
+}
+
+/// Queue entries for an addon's playable items.
+fn addon_tracks(addon: &str, addon_name: &str, playable: &[&addons::Item], context: &str) -> Vec<Track> {
+    let (addon, addon_name, context) = (addon.to_string(), addon_name.to_string(), context.to_string());
+    playable
         .iter()
         .map(|i| {
             let p = i.play.as_ref().unwrap();
@@ -1876,13 +1937,7 @@ async fn addon_play(state: State<'_, AppState>, addon: String, addon_name: Strin
             }
             t
         })
-        .collect();
-    if queue.is_empty() {
-        return Err("Nothing here can be played.".into());
-    }
-    let start = target.and_then(|t| playable.iter().position(|i| i.id == t)).unwrap_or(0);
-    state.player.send(Command::Load { queue, start });
-    Ok(())
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -2361,6 +2416,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .register_asynchronous_uri_scheme_protocol("cover", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_string();
@@ -2431,8 +2487,11 @@ pub fn run() {
                 sync_cancel: Arc::new(AtomicBool::new(false)),
                 syncing: Arc::new(AtomicBool::new(false)),
                 downloader: Downloader::new(Arc::new(AppHost { app: app.handle().clone() })),
+                shortcut_issues: Mutex::new(vec![]),
             });
             install_bundled(app.handle());
+            let keys = shortcuts::load(app.handle());
+            *app.state::<AppState>().shortcut_issues.lock() = shortcuts::apply(app.handle(), &keys);
 
             // A YouTube Music session saved by an earlier sign-in.
             {
@@ -2529,6 +2588,9 @@ pub fn run() {
             device_sync,
             device_cancel,
             mini_player,
+            shortcuts_get,
+            shortcuts_set,
+            addon_enqueue,
             innioasis_detect,
             innioasis_setup,
             innioasis_set,

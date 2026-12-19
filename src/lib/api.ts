@@ -79,7 +79,7 @@ export interface AddonManifest {
 }
 export interface AddonMeta { artist: string; album: string; albumArtist: string; durationMs: number; trackNo: number | null; discNo: number | null; year: number | null; isrc: string }
 export interface AddonInfo { manifest: AddonManifest; enabled: boolean; manifestUrl: string }
-export interface AddonItem { id: string; title: string; subtitle: string; description: string; image: string; date: string; duration: number; tags: string[]; live: boolean; play: { url: string; via: string } | null; browse: string | null; meta?: AddonMeta | null; download?: boolean }
+export interface AddonItem { id: string; title: string; subtitle: string; description: string; image: string; date: string; duration: number; tags: string[]; live: boolean; play: { url: string; via: string } | null; browse: string | null; meta?: AddonMeta | null; download?: boolean; albumBrowse?: string | null; artistBrowse?: string | null; link?: string | null }
 export interface AddonSection { title: string; layout: 'live' | 'cards' | 'rows'; items: AddonItem[]; more: string | null; moreLabel: string | null }
 export interface AddonPage { title: string; subtitle: string; description: string; image: string; sections: AddonSection[]; downloadable?: boolean }
 export interface Station { uuid: string; name: string; url: string; favicon: string; homepage: string; tags: string[]; country: string; countryCode: string; codec: string; bitrate: number; votes: number; clicks: number }
@@ -166,6 +166,7 @@ export const api = {
   addonSetEnabled: (id: string, enabled: boolean) => invoke<void>('addon_set_enabled', { id, enabled }),
   addonPage: (id: string, kind: 'home' | 'browse' | 'search', arg = '') => invoke<AddonPage>('addon_page', { id, kind, arg }),
   addonPlay: (addon: string, addonName: string, items: AddonItem[], start: number, context: string) => invoke<void>('addon_play', { addon, addonName, items, start, context }),
+  addonEnqueue: (addon: string, addonName: string, items: AddonItem[], context: string, next: boolean) => invoke<void>('addon_enqueue', { addon, addonName, items, context, next }),
   radioHome: () => invoke<RadioHome>('radio_home'),
   radioDiscover: (country: string) => invoke<RadioDiscover>('radio_discover', { country }),
   radioCategories: () => invoke<{ label: string; tag: string }[]>('radio_categories'),
@@ -254,6 +255,8 @@ export const api = {
   playerState: () => invoke<PlayerState>('player_state'),
   togglePause: () => invoke<void>('toggle_pause'),
   miniPlayer: (open: boolean) => invoke<void>('mini_player', { open }),
+  shortcutsGet: () => invoke<ShortcutStatus>('shortcuts_get'),
+  shortcutsSet: (settings: { mediaKeys: boolean; global: boolean }) => invoke<ShortcutStatus>('shortcuts_set', { settings }),
   next: () => invoke<void>('next_track'),
   previous: () => invoke<void>('previous_track'),
   playIndex: (index: number) => invoke<void>('play_index', { index }),
@@ -333,3 +336,5 @@ export interface FirmwarePackage {
   installFirst: string | null; installFirstWhen: string[]; postInstall: string | null; wipesData: boolean;
   releases: FirmwareRelease[]; error: string | null;
 }
+
+export interface ShortcutStatus { mediaKeys: boolean; global: boolean; unavailable: string[] }

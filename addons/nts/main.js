@@ -53,6 +53,7 @@ const showItem = (x) => ({
   image: x.image,
   tags: x.genres,
   browse: `show:${x.alias}`,
+  link: `https://www.nts.live/shows/${x.alias}`,
 });
 
 const episodeItem = (e, withShow) => ({
@@ -64,6 +65,8 @@ const episodeItem = (e, withShow) => ({
   tags: e.genres,
   play: e.audio ? { url: e.audio, via: "ytdlp" } : null,
   browse: withShow ? `show:${e.show}` : null,
+  artistBrowse: `show:${e.show}`,
+  link: `https://www.nts.live/shows/${e.show}/episodes/${e.alias}`,
 });
 
 function home() {
