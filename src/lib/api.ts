@@ -245,6 +245,12 @@ export const api = {
   devicePlan: (config: DeviceConfig) => invoke<SyncPlan>('device_plan', { config }),
   deviceSync: (config: DeviceConfig) => invoke<void>('device_sync', { config }),
   deviceCancel: () => invoke<void>('device_cancel'),
+  innioasisDetect: () => invoke<InnioasisDetected>('innioasis_detect'),
+  innioasisSetup: () => invoke<InnioasisSetup>('innioasis_setup'),
+  innioasisSet: (o: { model?: string; updater?: string }) => invoke<void>('innioasis_set', { model: o.model ?? null, updater: o.updater ?? null }),
+  innioasisCatalogue: (model: string, refresh = false) => invoke<FirmwarePackage[]>('innioasis_catalogue', { model, refresh }),
+  innioasisDownload: (r: FirmwareRelease, packageName: string) => invoke<string>('innioasis_download', { url: r.url, package: packageName, tag: r.tag, asset: r.asset, size: r.size }),
+  innioasisInstall: (path: string, model: string, packageName: string, tag: string) => invoke<void>('innioasis_install', { path, model, package: packageName, tag }),
   playerState: () => invoke<PlayerState>('player_state'),
   togglePause: () => invoke<void>('toggle_pause'),
   next: () => invoke<void>('next_track'),
@@ -265,6 +271,7 @@ export interface ImportReport { added: number; skipped: number; failed: string[]
 export const events = {
   assistant: (f: (e: AssistantEvent) => void) => listen<AssistantEvent>('assistant-event', (e) => f(e.payload)),
   cleanupProposals: (f: () => void) => listen('cleanup-proposals', () => f()),
+  innioasisProgress: (f: (p: { url: string; done: number; total: number }) => void) => listen<{ url: string; done: number; total: number }>('innioasis-progress', (e) => f(e.payload)),
   coverChanged: (f: (albumId: string) => void) => listen<string>('cover-changed', (e) => f(e.payload)),
   importProgress: (f: (p: { done: number; total: number; current: string | null }) => void) => listen<{ done: number; total: number; current: string | null }>('import-progress', (e) => f(e.payload)),
   importDone: (f: (r: ImportReport) => void) => listen<ImportReport>('import-done', (e) => f(e.payload)),
@@ -309,4 +316,19 @@ export function fmtBytes(n: number): string {
   if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(1)} GB`;
   if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;
   return `${Math.round(n / 1024)} KB`;
+}
+
+export interface InnioasisDetected { state: 'none' | 'on' | 'flash'; usb: string; product: string }
+export interface InnioasisSetup {
+  updater: string | null;
+  updaterPage: string;
+  model: 'Y1' | 'Y2';
+  last: { model: string; package: string; tag: string; path: string; at: number } | null;
+  firmwareDir: string;
+}
+export interface FirmwareRelease { tag: string; name: string; published: string; prerelease: boolean; notes: string; url: string; size: number; asset: string }
+export interface FirmwarePackage {
+  name: string; repo: string; official: boolean; homepage: string; icon: string; description: string;
+  installFirst: string | null; installFirstWhen: string[]; postInstall: string | null; wipesData: boolean;
+  releases: FirmwareRelease[]; error: string | null;
 }

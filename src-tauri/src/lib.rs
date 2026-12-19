@@ -12,6 +12,7 @@ mod library;
 mod nts;
 mod opus;
 mod dash;
+mod innioasis;
 mod matching;
 mod tagging;
 mod scrobble;
@@ -963,6 +964,96 @@ async fn device_sync(app: AppHandle, state: State<'_, AppState>, config: sync::D
         let _ = app.emit("sync-done", done);
     });
     Ok(())
+}
+
+const INNIOASIS_UPDATER_KEY: &str = "innioasis_updater";
+const INNIOASIS_MODEL_KEY: &str = "innioasis_model";
+const INNIOASIS_LAST_KEY: &str = "innioasis_last";
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InnioasisSetup {
+    /// Innioasis Updater CE, if found.
+    updater: Option<String>,
+    updater_page: &'static str,
+    model: String,
+    /// The last package ryTunes handed to Updater CE.
+    last: Option<serde_json::Value>,
+    firmware_dir: String,
+}
+
+#[tauri::command]
+async fn innioasis_detect() -> Res<innioasis::Detected> {
+    tauri::async_runtime::spawn_blocking(innioasis::detect).await.map_err(err)
+}
+
+#[tauri::command]
+async fn innioasis_setup(state: State<'_, AppState>) -> Res<InnioasisSetup> {
+    let (configured, model, last) = {
+        let lib = state.library.lock();
+        (lib.setting(INNIOASIS_UPDATER_KEY), lib.setting(INNIOASIS_MODEL_KEY), lib.setting(INNIOASIS_LAST_KEY))
+    };
+    let updater = tauri::async_runtime::spawn_blocking(move || innioasis::find_updater(configured.as_deref())).await.map_err(err)?;
+    Ok(InnioasisSetup {
+        updater: updater.map(|p| p.to_string_lossy().into()),
+        updater_page: innioasis::UPDATER_PAGE,
+        model: model.filter(|m| m == "Y1" || m == "Y2").unwrap_or_else(|| "Y2".into()),
+        last: last.and_then(|j| serde_json::from_str(&j).ok()),
+        firmware_dir: innioasis::firmware_dir().to_string_lossy().into(),
+    })
+}
+
+#[tauri::command]
+async fn innioasis_set(state: State<'_, AppState>, model: Option<String>, updater: Option<String>) -> Res<()> {
+    let lib = state.library.lock();
+    if let Some(m) = model.filter(|m| m == "Y1" || m == "Y2") {
+        lib.set_setting(INNIOASIS_MODEL_KEY, &m).map_err(err)?;
+    }
+    if let Some(u) = updater {
+        lib.set_setting(INNIOASIS_UPDATER_KEY, &u).map_err(err)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn innioasis_catalogue(model: String, refresh: bool) -> Res<Vec<innioasis::Package>> {
+    tauri::async_runtime::spawn_blocking(move || innioasis::catalogue(&model, refresh)).await.map_err(err)?.map_err(|e| format!("{e:#}"))
+}
+
+/// Downloads a release's package; "innioasis-progress" events report progress.
+#[tauri::command]
+async fn innioasis_download(app: AppHandle, url: String, package: String, tag: String, asset: String, size: u64) -> Res<String> {
+    let key = url.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        innioasis::download(&url, &package, &tag, &asset, size, |done, total| {
+            let _ = app.emit("innioasis-progress", serde_json::json!({ "url": key, "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(err)?
+    .map(|p| p.to_string_lossy().into())
+    .map_err(|e| {
+        log::warn!("firmware download failed: {e:#}");
+        format!("Couldn't download the firmware: {e:#}")
+    })
+}
+
+/// Opens Innioasis Updater CE with a downloaded package.
+#[tauri::command]
+async fn innioasis_install(state: State<'_, AppState>, path: String, model: String, package: String, tag: String) -> Res<()> {
+    let configured = state.library.lock().setting(INNIOASIS_UPDATER_KEY);
+    let updater = innioasis::find_updater(configured.as_deref()).ok_or("Innioasis Updater isn't installed (or ryTunes can't find it).")?;
+    if path.is_empty() {
+        return innioasis::launch(&updater, None).map_err(|e| format!("{e:#}"));
+    }
+    innioasis::launch(&updater, Some(std::path::Path::new(&path))).map_err(|e| format!("{e:#}"))?;
+    let last = serde_json::json!({ "model": model, "package": package, "tag": tag, "path": path, "at": chrono_now() });
+    state.library.lock().set_setting(INNIOASIS_LAST_KEY, &last.to_string()).map_err(err)?;
+    Ok(())
+}
+
+fn chrono_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 #[tauri::command]
@@ -2314,6 +2405,12 @@ pub fn run() {
             device_plan,
             device_sync,
             device_cancel,
+            innioasis_detect,
+            innioasis_setup,
+            innioasis_set,
+            innioasis_catalogue,
+            innioasis_download,
+            innioasis_install,
             podcast_subscribe,
             podcast_unsubscribe,
             podcast_list,
