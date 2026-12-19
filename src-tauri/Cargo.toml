@@ -41,6 +41,10 @@ urlencoding = "2"
 sysinfo = { version = "0.33", default-features = false, features = ["disk"] }
 
 sha2 = "0.10"
+md-5 = "0.10"
+base64 = "0.22"
+rquickjs = "0.15"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 sha1 = "0.10"
 getrandom = "0.2"
 trash = "5"

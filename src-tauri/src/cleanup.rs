@@ -348,7 +348,7 @@ pub struct ApplyReport {
     pub failed: Vec<String>,
 }
 
-fn write_tags(path: &Path, set: &TagSet) -> anyhow::Result<()> {
+pub(crate) fn write_tags(path: &Path, set: &TagSet) -> anyhow::Result<()> {
     use lofty::config::WriteOptions;
     use lofty::prelude::*;
     use lofty::tag::{ItemKey, Tag};

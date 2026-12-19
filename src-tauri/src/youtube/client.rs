@@ -112,6 +112,12 @@ impl Client {
         self.post("search", json!({ "query": query, "params": parser::search_params(f) })).await
     }
 
+    /// Songs only.
+    pub async fn search_songs(&self, query: &str) -> Result<Vec<YtTrack>> {
+        let v = self.search_filtered(query, SearchFilter::Songs).await?;
+        Ok(parser::parse_search_songs(&v).into_iter().filter(|t| t.available).collect())
+    }
+
     /// Songs, albums and artists for a query, fetched in parallel.
     pub async fn search(&self, query: &str) -> Result<SearchResults> {
         let (s, a, r) = tokio::join!(

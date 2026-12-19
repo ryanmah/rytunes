@@ -52,7 +52,11 @@
     app.openMenu(e, [
       ...(it.play ? [{ label: isCurrent(it) && app.player.playing ? 'Pause' : 'Play', action: () => play(sec, i) }] : []),
       ...(it.browse ? [{ label: 'Open', action: () => open(it) }] : []),
+      ...(it.download ? [{ label: 'Download to library', action: () => download([it]) }] : []),
     ]);
+  }
+  function download(items: AddonItem[]) {
+    api.addonDownload(addon.manifest.id, items).then((n) => app.notify(`Downloading ${n} ${n === 1 ? 'song' : 'songs'}`)).catch((e) => app.notify(String(e)));
   }
 </script>
 

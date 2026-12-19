@@ -1,0 +1,21 @@
+{
+  "id": "spotify",
+  "name": "Spotify",
+  "description": "Your Spotify playlists, saved albums and liked songs, played and downloaded through YouTube Music.",
+  "version": "1.0.0",
+  "protocol": 2,
+  "icon": "lucide:audio-lines",
+  "searchHint": "Search Spotify",
+  "capabilities": ["home", "search"],
+  "main": "main.js",
+  "permissions": ["accounts.spotify.com", "api.spotify.com"],
+  "settings": [
+    { "key": "clientId", "label": "Client ID", "type": "text", "placeholder": "32 letters and digits from your Spotify app", "help": "From your app's page on the Spotify developer dashboard." }
+  ],
+  "actions": [
+    { "id": "signIn", "label": "Sign in to Spotify" },
+    { "id": "signOut", "label": "Sign out" }
+  ],
+  "help": "Spotify only lets apps like ryTunes in through a developer app of your own (it needs Spotify Premium). Once: open the dashboard, Create app, name it ryTunes, add the redirect URI http://127.0.0.1:43827/callback, tick Web API, save, then copy its Client ID here and press Sign in. Spotify's audio is copy-protected, so songs play and download through their YouTube Music matches.",
+  "links": [{ "label": "Open the Spotify developer dashboard", "url": "https://developer.spotify.com/dashboard" }]
+}

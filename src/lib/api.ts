@@ -69,11 +69,16 @@ export interface NtsChannel { channel: string; streamUrl: string; now: NtsSlot; 
 export interface NtsMixtape { alias: string; title: string; subtitle: string; description: string; streamUrl: string; image: string }
 export interface YtAccount { name: string; handle: string; photo: string }
 export interface YtPlaylistCard { browseId: string; title: string; subtitle: string; thumbnail: string }
-export interface AddonManifest { id: string; name: string; description: string; version: string; icon: string; searchHint: string; capabilities: string[]; protocol: number; endpoint: string; builtin: boolean }
+export interface AddonSettingField { key: string; label: string; type: 'text' | 'password' | 'select'; placeholder: string; help: string; options: string[] }
+export interface AddonManifest {
+  id: string; name: string; description: string; version: string; icon: string; searchHint: string; capabilities: string[]; protocol: number; endpoint: string; builtin: boolean;
+  kind: string; settings: AddonSettingField[]; actions: { id: string; label: string }[]; help: string; links: { label: string; url: string }[];
+}
+export interface AddonMeta { artist: string; album: string; albumArtist: string; durationMs: number; trackNo: number | null; discNo: number | null; year: number | null; isrc: string }
 export interface AddonInfo { manifest: AddonManifest; enabled: boolean; manifestUrl: string }
-export interface AddonItem { id: string; title: string; subtitle: string; description: string; image: string; date: string; duration: number; tags: string[]; live: boolean; play: { url: string; via: string } | null; browse: string | null }
+export interface AddonItem { id: string; title: string; subtitle: string; description: string; image: string; date: string; duration: number; tags: string[]; live: boolean; play: { url: string; via: string } | null; browse: string | null; meta?: AddonMeta | null; download?: boolean }
 export interface AddonSection { title: string; layout: 'live' | 'cards' | 'rows'; items: AddonItem[]; more: string | null; moreLabel: string | null }
-export interface AddonPage { title: string; subtitle: string; description: string; image: string; sections: AddonSection[] }
+export interface AddonPage { title: string; subtitle: string; description: string; image: string; sections: AddonSection[]; downloadable?: boolean }
 export interface Station { uuid: string; name: string; url: string; favicon: string; homepage: string; tags: string[]; country: string; countryCode: string; codec: string; bitrate: number; votes: number; clicks: number }
 export interface RadioHome { presets: Station[]; recent: Station[] }
 export interface RadioDiscover { tags: string[]; forYou: Station[]; local: Station[]; world: Station[] }
@@ -150,6 +155,11 @@ export const api = {
   addonsList: () => invoke<AddonInfo[]>('addons_list'),
   addonInstall: (url: string) => invoke<AddonManifest>('addon_install', { url }),
   addonRemove: (id: string) => invoke<void>('addon_remove', { id }),
+  addonInstallFile: (path: string) => invoke<AddonManifest>('addon_install_file', { path }),
+  addonSettings: (id: string) => invoke<Record<string, string | boolean>>('addon_settings', { id }),
+  addonSetSettings: (id: string, values: Record<string, string>) => invoke<void>('addon_set_settings', { id, values }),
+  addonAction: (id: string, action: string) => invoke<{ message?: string; signedIn?: boolean; text?: string } | null>('addon_action', { id, action }),
+  addonDownload: (addon: string, items: AddonItem[]) => invoke<number>('addon_download', { addon, items }),
   addonSetEnabled: (id: string, enabled: boolean) => invoke<void>('addon_set_enabled', { id, enabled }),
   addonPage: (id: string, kind: 'home' | 'browse' | 'search', arg = '') => invoke<AddonPage>('addon_page', { id, kind, arg }),
   addonPlay: (addon: string, addonName: string, items: AddonItem[], start: number, context: string) => invoke<void>('addon_play', { addon, addonName, items, start, context }),

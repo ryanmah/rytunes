@@ -8,6 +8,7 @@
 //! small web service and add it by its manifest address.
 
 pub mod nts;
+pub mod script;
 
 use std::time::Duration;
 
@@ -15,7 +16,7 @@ use anyhow::{anyhow, bail, Result};
 use serde::{Deserialize, Serialize};
 
 /// Protocol version this app speaks.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -36,6 +37,47 @@ pub struct Manifest {
     pub endpoint: String,
     #[serde(skip_deserializing)]
     pub builtin: bool,
+    /// "web" (a service at `endpoint`) or "script" (a zip with a JavaScript file).
+    pub kind: String,
+    /// Script addons: the JavaScript file to run, relative to the zip's root.
+    pub main: String,
+    /// Script addons: the hosts it may contact ("api.example.com", "*.example.com").
+    pub permissions: Vec<String>,
+    /// Fields shown in Settings → Addons (client ids, preferences…).
+    pub settings: Vec<SettingField>,
+    /// Buttons in Settings → Addons that call the addon's function of that name ("signIn").
+    pub actions: Vec<Action>,
+    /// Shown under the addon's settings: how to get keys etc. (plain text).
+    pub help: String,
+    /// Links shown with the help ("Open the Spotify dashboard").
+    pub links: Vec<Link>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SettingField {
+    pub key: String,
+    pub label: String,
+    /// "text", "password" or "select".
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub placeholder: String,
+    pub help: String,
+    pub options: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Action {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Link {
+    pub label: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -46,6 +88,8 @@ pub struct Page {
     pub description: String,
     pub image: String,
     pub sections: Vec<Section>,
+    /// Shows a Download button that downloads every playable song on the page.
+    pub downloadable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -75,14 +119,33 @@ pub struct Item {
     pub live: bool,
     pub play: Option<Play>,
     pub browse: Option<String>,
+    /// Song details: used for YouTube Music matching, downloads and tags.
+    pub meta: Option<Meta>,
+    /// Whether the song can be downloaded into the library.
+    pub download: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Meta {
+    pub artist: String,
+    pub album: String,
+    pub album_artist: String,
+    pub duration_ms: u64,
+    pub track_no: Option<u32>,
+    pub disc_no: Option<u32>,
+    pub year: Option<i32>,
+    pub isrc: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Play {
     pub url: String,
-    /// "direct" (an audio stream or file) or "ytdlp" (a page yt-dlp can play:
-    /// SoundCloud, Mixcloud, Bandcamp, YouTube…).
+    /// "direct" (an audio stream or file), "ytdlp" (a page yt-dlp can play:
+    /// SoundCloud, Mixcloud, Bandcamp, YouTube…), "resolve" (script addons:
+    /// `url` is an id passed to the addon's `resolve(id, intent)` when played)
+    /// or "match" (play the YouTube Music song matching the item's `meta`).
     pub via: String,
 }
 
@@ -153,7 +216,12 @@ pub async fn fetch_manifest(url: &str) -> Result<Manifest> {
 }
 
 /// Keeps only what ryTunes can safely act on: web addresses for play, art and links.
-pub fn sanitize(mut page: Page) -> Page {
+pub fn sanitize(page: Page) -> Page {
+    sanitize_for(page, false)
+}
+
+/// `script`: script addons may also use "resolve" and "match".
+pub fn sanitize_for(mut page: Page, script: bool) -> Page {
     let clean = |s: &mut String| {
         if !s.is_empty() && !is_web(s) {
             s.clear();
@@ -166,8 +234,17 @@ pub fn sanitize(mut page: Page) -> Page {
         }
         for it in &mut sec.items {
             clean(&mut it.image);
-            if it.play.as_ref().is_some_and(|p| !is_web(&p.url) || !matches!(p.via.as_str(), "direct" | "ytdlp")) {
+            let ok = |p: &Play| match p.via.as_str() {
+                "direct" | "ytdlp" => is_web(&p.url),
+                "resolve" => script && !p.url.is_empty(),
+                "match" => script && it.meta.as_ref().is_some_and(|m| !m.artist.is_empty()),
+                _ => false,
+            };
+            if it.play.as_ref().is_some_and(|p| !ok(p)) {
                 it.play = None;
+            }
+            if it.play.is_none() {
+                it.download = false;
             }
         }
     }

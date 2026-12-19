@@ -1,6 +1,7 @@
 <script lang="ts">
   import { FolderOpen, RefreshCw, Check, X, Download, ExternalLink, Plus, Trash2, Sparkles, Copy } from 'lucide-svelte';
   import { addonIcon, addonIconUrl } from '../lib/addonIcons';
+  import AddonSetup from './AddonSetup.svelte';
   import { ask } from '@tauri-apps/plugin-dialog';
   import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
   import { open } from '@tauri-apps/plugin-dialog';
@@ -65,6 +66,14 @@
     if (!addonUrl.trim()) return;
     addonBusy = true;
     try { const m = await api.addonInstall(addonUrl); addonUrl = ''; await app.loadAddons(); app.notify(`Added ${m.name}`); }
+    catch (err) { app.notify(String(err)); }
+    finally { addonBusy = false; }
+  }
+  async function installAddonFile() {
+    const path = await open({ title: 'Install an addon', multiple: false, directory: false, filters: [{ name: 'ryTunes addon', extensions: ['zip'] }] });
+    if (!path || Array.isArray(path)) return;
+    addonBusy = true;
+    try { const m = await api.addonInstallFile(path); await app.loadAddons(); app.notify(`Installed ${m.name}`); }
     catch (err) { app.notify(String(err)); }
     finally { addonBusy = false; }
   }
@@ -179,7 +188,10 @@
           <span class="aicon">{#if url}<img src={url} alt="" />{:else if Icon}<Icon size={18} />{/if}</span>
           <div>
             <div class="label">{a.manifest.name} <span class="ver">{a.manifest.builtin ? 'built in' : `v${a.manifest.version}`}</span></div>
-            <div class="value">{a.manifest.description}{#if a.manifestUrl}<br /><span class="src">{a.manifestUrl}</span>{/if}</div>
+            <div class="value">{a.manifest.description}{#if a.manifestUrl && !a.manifestUrl.startsWith('zip:')}<br /><span class="src">{a.manifestUrl}</span>{/if}</div>
+            {#if a.manifest.kind === 'script' && a.enabled && (a.manifest.settings.length || a.manifest.help)}
+              <AddonSetup manifest={a.manifest} />
+            {/if}
           </div>
         </div>
         <div class="row">
@@ -226,8 +238,9 @@
     <form class="addform" onsubmit={installAddon}>
       <input placeholder="Add an addon by its manifest address (https://…/manifest.json)" bind:value={addonUrl} />
       <button class="pill" type="submit" disabled={!addonUrl.trim() || addonBusy}><Plus size={15} /> {addonBusy ? 'Adding…' : 'Add'}</button>
+      <button class="pill" type="button" disabled={addonBusy} onclick={installAddonFile}><Plus size={15} /> Install from file…</button>
     </form>
-    <p class="note">Addons add sources to ryTunes: each gets its own sidebar entry and, if it can search, a button on the search page. Only add addons from people you trust.</p>
+    <p class="note">Addons add sources to ryTunes: each gets its own sidebar entry and, if it can search, a button on the search page. Addon files (.zip) can only reach the websites they list. Only add addons from people you trust.</p>
   </section>
 
   <section>

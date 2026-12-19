@@ -18,6 +18,7 @@ pub fn manifest() -> Manifest {
         protocol: super::PROTOCOL,
         endpoint: String::new(),
         builtin: true,
+        ..Default::default()
     }
 }
 
@@ -146,6 +147,7 @@ pub async fn browse(nts: &Client, id: &str) -> Result<Page> {
         description: show.description.clone(),
         image: show.image.clone(),
         sections: vec![section],
+        ..Default::default()
     })
 }
 

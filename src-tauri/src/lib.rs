@@ -11,6 +11,7 @@ mod assistant;
 mod library;
 mod nts;
 mod opus;
+mod matching;
 mod player;
 mod podcasts;
 mod radio;
@@ -223,6 +224,44 @@ fn resolve_track(app: &AppHandle, cache: &Path, t: &Track) -> Result<Resolved, S
             return Ok(Resolved::File(final_path.to_string_lossy().into()));
         }
         return stream::open(&e.audio_url, HashMap::new(), &final_path).map(Resolved::Stream);
+    }
+    // A song from Spotify (or elsewhere) played through its YouTube Music match.
+    if let Some(j) = t.path.strip_prefix("match:") {
+        let w: matching::Wanted = serde_json::from_str(j).map_err(err)?;
+        let state = app.state::<AppState>();
+        let found = tauri::async_runtime::block_on(matching::find(&state.yt, &w))?;
+        // Downloaded already? Play the library copy.
+        if let Ok(Some(have)) = state.library.lock().track_by_youtube_id(&found.video_id) {
+            return Ok(Resolved::File(have.path));
+        }
+        let mut via = t.clone();
+        via.path = format!("ytmusic:{}", found.video_id);
+        return resolve_track(app, cache, &via);
+    }
+    // A script addon's song: ask the addon for its address now (they expire).
+    if let Some(rest) = t.path.strip_prefix("addon:") {
+        let (addon, id) = rest.split_once(':').ok_or("Bad addon song")?;
+        let state = app.state::<AppState>();
+        let m = script_addon(&state, addon)?;
+        use sha2::Digest;
+        let key = format!("{:x}", sha2::Sha256::digest(rest.as_bytes()));
+        let dir = cache.join("addon-audio");
+        if let Some(p) = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.file_stem().is_some_and(|s| s.to_string_lossy() == key[..20])) {
+            return Ok(Resolved::File(p.to_string_lossy().into()));
+        }
+        let v = addons::script::call(&m, "resolve", vec![serde_json::json!(id), serde_json::json!("stream")], std::time::Duration::from_secs(60)).map_err(|e| format!("{e:#}"))?;
+        let url = v["url"].as_str().ok_or_else(|| format!("{} gave no address to play.", m.name))?.to_string();
+        if v["via"].as_str() == Some("ytdlp") {
+            let mut via = t.clone();
+            via.path = format!("ytdl:{url}");
+            return resolve_youtube(app, cache, &via).map(Resolved::File);
+        }
+        if !url.starts_with("https://") && !(cfg!(debug_assertions) && url.starts_with("http://127.0.0.1:")) {
+            return Err(format!("{} gave an address ryTunes won't play.", m.name));
+        }
+        let headers: HashMap<String, String> = serde_json::from_value(v["headers"].clone()).unwrap_or_default();
+        let ext = v["ext"].as_str().filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric()) && e.len() <= 5).map(str::to_string).unwrap_or_else(|| podcasts::audio_ext(&url).to_string());
+        return stream::open(&url, headers, &dir.join(format!("{}.{ext}", &key[..20]))).map(Resolved::Stream);
     }
     // Addon audio that isn't live: streamed with seeking, kept for a week.
     if let Some(url) = t.path.strip_prefix("url:") {
@@ -1297,12 +1336,88 @@ async fn addon_install(state: State<'_, AppState>, url: String) -> Res<addons::M
     Ok(m)
 }
 
+/// Installs an addon from a zip file.
 #[tauri::command]
-async fn addon_remove(state: State<'_, AppState>, id: String) -> Res<()> {
+async fn addon_install_file(state: State<'_, AppState>, path: String) -> Res<addons::Manifest> {
+    let p = PathBuf::from(&path);
+    let m = tauri::async_runtime::spawn_blocking(move || addons::script::install_zip(&p)).await.map_err(err)?.map_err(|e| format!("{e:#}"))?;
+    if m.id == "nts" {
+        addons::script::uninstall("nts");
+        return Err("NTS is built in.".into());
+    }
     let lib = state.library.lock();
     let mut list = installed_addons(&lib);
-    list.retain(|a| a.manifest.id != id);
-    lib.set_setting(ADDONS_KEY, &serde_json::to_string(&list).map_err(err)?).map_err(err)
+    list.retain(|a| a.manifest.id != m.id);
+    list.push(addons::Installed { manifest_url: format!("zip:{}", m.id), manifest: m.clone(), enabled: true });
+    lib.set_setting(ADDONS_KEY, &serde_json::to_string(&list).map_err(err)?).map_err(err)?;
+    Ok(m)
+}
+
+fn script_addon(state: &AppState, id: &str) -> Result<addons::Manifest, String> {
+    installed_addons(&state.library.lock())
+        .into_iter()
+        .find(|a| a.manifest.id == id && a.manifest.kind == "script")
+        .map(|a| a.manifest)
+        .ok_or_else(|| "That addon isn't installed.".to_string())
+}
+
+/// Calls a script addon's function off the async runtime.
+async fn script_call(m: addons::Manifest, func: &str, args: Vec<serde_json::Value>, timeout: std::time::Duration) -> Result<serde_json::Value, String> {
+    let func = func.to_string();
+    tauri::async_runtime::spawn_blocking(move || addons::script::call(&m, &func, args, timeout)).await.map_err(err)?.map_err(|e| format!("{e:#}"))
+}
+
+/// A script addon's settings, with saved passwords blanked out (and marked).
+#[tauri::command]
+fn addon_settings(state: State<AppState>, id: String) -> Res<serde_json::Value> {
+    let m = script_addon(&state, &id)?;
+    let mut v = addons::script::settings(&id);
+    for f in m.settings.iter().filter(|f| f.kind == "password") {
+        let has = v.get(&f.key).and_then(|x| x.as_str()).is_some_and(|x| !x.is_empty());
+        v[&f.key] = serde_json::json!("");
+        v[format!("{}__saved", f.key)] = serde_json::json!(has);
+    }
+    Ok(v)
+}
+
+/// Saves settings; an empty password field keeps the saved one.
+#[tauri::command]
+fn addon_set_settings(state: State<AppState>, id: String, values: serde_json::Value) -> Res<()> {
+    let m = script_addon(&state, &id)?;
+    let old = addons::script::settings(&id);
+    let mut v = values;
+    for f in m.settings.iter().filter(|f| f.kind == "password") {
+        if v.get(&f.key).and_then(|x| x.as_str()).is_none_or(|x| x.is_empty()) {
+            v[&f.key] = old.get(&f.key).cloned().unwrap_or_default();
+        }
+    }
+    addons::script::set_settings(&m, v).map_err(|e| format!("{e:#}"))
+}
+
+/// Runs one of the addon's actions ("signIn"…); may wait on the browser.
+#[tauri::command]
+async fn addon_action(state: State<'_, AppState>, id: String, action: String) -> Res<serde_json::Value> {
+    let m = script_addon(&state, &id)?;
+    if !m.actions.iter().any(|a| a.id == action) && action != "status" {
+        return Err("Unknown action".into());
+    }
+    script_call(m, &action, vec![], std::time::Duration::from_secs(330)).await
+}
+
+#[tauri::command]
+async fn addon_remove(state: State<'_, AppState>, id: String) -> Res<()> {
+    let removed = {
+        let lib = state.library.lock();
+        let mut list = installed_addons(&lib);
+        let script = list.iter().any(|a| a.manifest.id == id && a.manifest.kind == "script");
+        list.retain(|a| a.manifest.id != id);
+        lib.set_setting(ADDONS_KEY, &serde_json::to_string(&list).map_err(err)?).map_err(err)?;
+        script
+    };
+    if removed {
+        addons::script::uninstall(&id);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1336,6 +1451,16 @@ async fn addon_page(state: State<'_, AppState>, id: String, kind: String, arg: S
         }
     } else {
         let m = installed_addons(&state.library.lock()).into_iter().find(|a| a.manifest.id == id).map(|a| a.manifest).ok_or("That addon isn't installed.")?;
+        if m.kind == "script" {
+            let (func, args) = match kind.as_str() {
+                "home" => ("home", vec![]),
+                "search" => ("search", vec![serde_json::json!(arg)]),
+                _ => ("browse", vec![serde_json::json!(arg)]),
+            };
+            let v = script_call(m.clone(), func, args, std::time::Duration::from_secs(90)).await?;
+            let page: addons::Page = serde_json::from_value(v).map_err(|e| format!("{} sent something that isn't a page: {e}", m.name))?;
+            return Ok(addons::sanitize_for(page, true));
+        }
         match kind.as_str() {
             "home" => addons::web_page(&m, "home", &[]).await,
             "search" => addons::web_page(&m, "search", &[("q", arg.as_str())]).await,
@@ -1343,6 +1468,121 @@ async fn addon_page(state: State<'_, AppState>, id: String, kind: String, arg: S
         }
     };
     r.map_err(|e| format!("{e:#}"))
+}
+
+/// What to look for on YouTube Music for an addon song.
+fn wanted(i: &addons::Item) -> matching::Wanted {
+    let m = i.meta.clone().unwrap_or_default();
+    matching::Wanted {
+        title: i.title.clone(),
+        artist: if m.artist.is_empty() { i.subtitle.clone() } else { m.artist },
+        album: m.album,
+        duration_ms: if m.duration_ms > 0 { m.duration_ms } else { i.duration * 1000 },
+        track_no: m.track_no,
+        year: m.year,
+        image: i.image.clone(),
+    }
+}
+
+/// Downloads an addon's songs into the library: matched songs through the
+/// YouTube Music downloader, others (bought Qobuz albums…) from the addon.
+#[tauri::command]
+async fn addon_download(app: AppHandle, state: State<'_, AppState>, addon: String, items: Vec<addons::Item>) -> Res<usize> {
+    let mut yt = vec![];
+    let mut direct = vec![];
+    let mut missing = vec![];
+    for i in &items {
+        match i.play.as_ref().map(|p| p.via.as_str()) {
+            Some("match") => match matching::find(&state.yt, &wanted(i)).await {
+                Ok(found) => yt.push(matching::as_download(&wanted(i), &found)),
+                Err(e) => missing.push(e),
+            },
+            Some("resolve") if i.download => direct.push(i.clone()),
+            _ => {}
+        }
+    }
+    let queued = yt.len() + direct.len();
+    if queued == 0 {
+        return Err(missing.first().cloned().unwrap_or_else(|| "Nothing here can be downloaded.".into()));
+    }
+    if !yt.is_empty() {
+        state.downloader.enqueue(yt, "").map_err(|e| format!("{e:#}"))?;
+    }
+    if !direct.is_empty() {
+        let m = script_addon(&state, &addon)?;
+        let app = app.clone();
+        std::thread::spawn(move || addon_download_files(&app, &m, direct));
+    }
+    if !missing.is_empty() {
+        let _ = app.emit("notify", format!("{} of {} songs weren't found on YouTube Music", missing.len(), items.len()));
+    }
+    Ok(queued)
+}
+
+/// Fetches songs an addon offers as files, tags them from its details and
+/// files them into the music folder.
+fn addon_download_files(app: &AppHandle, m: &addons::Manifest, items: Vec<addons::Item>) {
+    let state = app.state::<AppState>();
+    let Some(root) = state.library.lock().setting(FOLDER_KEY).map(PathBuf::from) else {
+        let _ = app.emit("notify", "Choose a music folder in Settings first");
+        return;
+    };
+    let tmp = std::env::temp_dir().join(format!("rytunes-{}", m.id));
+    let _ = std::fs::create_dir_all(&tmp);
+    let client = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(1800)).build().expect("http");
+    let (mut done, mut failed) = (0, 0);
+    for (n, i) in items.iter().enumerate() {
+        let _ = app.emit("notify", format!("Downloading {} of {} from {}: {}", n + 1, items.len(), m.name, i.title));
+        let r = (|| -> Result<(), String> {
+            let id = &i.play.as_ref().ok_or("no audio")?.url;
+            let v = addons::script::call(m, "resolve", vec![serde_json::json!(id), serde_json::json!("download")], std::time::Duration::from_secs(120)).map_err(|e| format!("{e:#}"))?;
+            let url = v["url"].as_str().ok_or("The addon gave no download address.")?;
+            if !url.starts_with("https://") {
+                return Err("The download address isn't https.".into());
+            }
+            let ext = v["ext"].as_str().filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric()) && e.len() <= 5).map(str::to_string).unwrap_or_else(|| podcasts::audio_ext(url).to_string());
+            let file = tmp.join(format!("{n}.{ext}"));
+            let mut resp = client.get(url).send().and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+            let mut out = std::fs::File::create(&file).map_err(|e| e.to_string())?;
+            std::io::copy(&mut resp, &mut out).map_err(|e| e.to_string())?;
+            drop(out);
+            let meta = i.meta.clone().unwrap_or_default();
+            let set = cleanup::TagSet {
+                title: Some(i.title.clone()),
+                artist: Some(meta.artist.clone()).filter(|s| !s.is_empty()),
+                album_artist: Some(if meta.album_artist.is_empty() { meta.artist.clone() } else { meta.album_artist.clone() }).filter(|s| !s.is_empty()),
+                album: Some(meta.album.clone()).filter(|s| !s.is_empty()),
+                year: meta.year.map(|y| y as u32),
+                track_no: meta.track_no,
+            };
+            cleanup::write_tags(&file, &set).map_err(|e| format!("tags: {e}"))?;
+            let placed = match import::place(&file, &root)? {
+                import::Placed::Add(p) | import::Placed::Skip(p) => p,
+            };
+            let _ = std::fs::remove_file(&file);
+            // The album's cover, if the folder has none.
+            if i.image.starts_with("https://") {
+                if let Some(dir) = placed.parent() {
+                    if crate::covers::find_cover_bytes(&placed).is_none() {
+                        if let Ok(b) = client.get(&i.image).send().and_then(|r| r.bytes()) {
+                            let _ = std::fs::write(dir.join("cover.jpg"), &b);
+                        }
+                    }
+                }
+            }
+            state.library.lock().import_file(&placed).map_err(|e| e.to_string())?;
+            Ok(())
+        })();
+        match r {
+            Ok(()) => done += 1,
+            Err(e) => {
+                failed += 1;
+                log::warn!("{} download of {} failed: {e}", m.name, i.title);
+            }
+        }
+    }
+    let _ = app.emit("library-changed", ());
+    let _ = app.emit("notify", if failed == 0 { format!("Downloaded {done} from {}", m.name) } else { format!("Downloaded {done} from {}; {failed} failed (see the log)", m.name) });
 }
 
 /// Plays an addon's items in order from `start` (items without audio are skipped).
@@ -1356,6 +1596,8 @@ async fn addon_play(state: State<'_, AppState>, addon: String, addon_name: Strin
             let p = i.play.as_ref().unwrap();
             let path = match (p.via.as_str(), i.live) {
                 ("ytdlp", _) => format!("ytdl:{}", p.url),
+                ("resolve", _) => format!("addon:{addon}:{}", p.url),
+                ("match", _) => format!("match:{}", serde_json::to_string(&wanted(i)).unwrap_or_default()),
                 (_, true) => format!("stream:{}", p.url),
                 _ => format!("url:{}", p.url),
             };
@@ -1373,6 +1615,20 @@ async fn addon_play(state: State<'_, AppState>, addon: String, addon_name: Strin
             t.duration_ms = i.duration * 1000;
             if !i.live {
                 t.format = "Episode".into();
+            }
+            // Songs (Spotify, Qobuz…) show as songs, not episodes.
+            if let Some(m) = &i.meta {
+                t.artist = m.artist.clone();
+                if !m.album.is_empty() {
+                    t.album = m.album.clone();
+                }
+                t.album_artist = if m.album_artist.is_empty() { m.artist.clone() } else { m.album_artist.clone() };
+                if m.duration_ms > 0 {
+                    t.duration_ms = m.duration_ms;
+                }
+                t.track_no = m.track_no;
+                t.year = m.year;
+                t.format = addon_name.clone();
             }
             t
         })
@@ -1789,6 +2045,7 @@ pub fn run() {
             std::thread::spawn(move || responder.respond(cover_response(&app, &path)));
         })
         .setup(|app| {
+            addons::script::init(app.handle());
             let data_dir = app.path().app_data_dir()?;
             let cache_dir = app.path().app_cache_dir()?;
             let db_path = data_dir.join("library.db");
@@ -1972,6 +2229,11 @@ pub fn run() {
             addons_list,
             addon_install,
             addon_remove,
+            addon_install_file,
+            addon_settings,
+            addon_set_settings,
+            addon_action,
+            addon_download,
             addon_set_enabled,
             addon_page,
             addon_play,

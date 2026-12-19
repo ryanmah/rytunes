@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Search, RotateCw, X } from 'lucide-svelte';
+  import { Search, RotateCw, X, Download, Play } from 'lucide-svelte';
   import { api, type AddonPage } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { addonIcon, addonIconUrl } from '../lib/addonIcons';
@@ -34,6 +34,18 @@
   const Icon = $derived(addon ? addonIcon(addon.manifest.icon) : null);
   const iconUrl = $derived(addon ? addonIconUrl(addon.manifest.icon) : null);
   const canSearch = $derived(!!addon?.manifest.capabilities.includes('search'));
+  const songs = $derived(page ? page.sections.flatMap((s) => s.items.filter((i) => i.play)) : []);
+  let downloading = $state(false);
+  async function downloadAll() {
+    if (!addon || !songs.length) return;
+    downloading = true;
+    try { const n = await api.addonDownload(addon.manifest.id, songs.filter((i) => i.download)); app.notify(`Downloading ${n} ${n === 1 ? 'song' : 'songs'} into your library`); }
+    catch (e) { app.notify(String(e)); }
+    finally { downloading = false; }
+  }
+  function playAll() {
+    if (addon && songs.length) api.addonPlay(addon.manifest.id, addon.manifest.name, songs, 0, page?.title ?? '').catch((e) => app.notify(String(e)));
+  }
 </script>
 
 <div class="page">
@@ -64,6 +76,14 @@
           <h1>{page.title}</h1>
           {#if page.subtitle}<div class="sub">{page.subtitle}</div>{/if}
           {#if page.description}<p class="desc">{page.description}</p>{/if}
+          {#if songs.length}
+            <div class="acts">
+              <button class="pill selected" onclick={playAll}><Play size={13} fill="#000" /> Play</button>
+              {#if page.downloadable && songs.some((i) => i.download)}
+                <button class="pill" disabled={downloading} onclick={downloadAll}><Download size={13} /> {downloading ? 'Finding songs…' : 'Download'}</button>
+              {/if}
+            </div>
+          {/if}
         </div>
       </div>
     {/if}
@@ -98,5 +118,6 @@
   .sub { color: var(--text-secondary); font-size: 13px; margin-top: 8px; }
   .desc { color: var(--text-secondary); font-size: 13px; line-height: 1.5; max-width: 760px; margin: 12px 0 0; display: -webkit-box; -webkit-line-clamp: 5; line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
   .muted { color: var(--text-secondary); margin-top: 24px; }
+  .acts { display: flex; gap: 8px; margin-top: 16px; }
   .error { display: flex; align-items: center; gap: 12px; margin-top: 24px; color: var(--accent-badge-text); }
 </style>
