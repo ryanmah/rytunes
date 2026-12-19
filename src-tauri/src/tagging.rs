@@ -34,7 +34,7 @@ async fn get(path_and_query: &str) -> Result<Value, String> {
         tokio::time::sleep(w).await;
     }
     let client = reqwest::Client::builder()
-        .user_agent(concat!("ryTunes/", env!("CARGO_PKG_VERSION"), " ( https://github.com/ryanmah/strawberry )"))
+        .user_agent(concat!("ryTunes/", env!("CARGO_PKG_VERSION"), " ( https://github.com/ryanmah/rytunes )"))
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())?;

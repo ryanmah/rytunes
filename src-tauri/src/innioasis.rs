@@ -36,7 +36,7 @@ fn sources(path: &str) -> Vec<String> {
 
 fn client() -> reqwest::blocking::Client {
     reqwest::blocking::Client::builder()
-        .user_agent(concat!("ryTunes/", env!("CARGO_PKG_VERSION"), " (+https://github.com/ryanmah/strawberry)"))
+        .user_agent(concat!("ryTunes/", env!("CARGO_PKG_VERSION"), " (+https://github.com/ryanmah/rytunes)"))
         .timeout(Duration::from_secs(20))
         .build()
         .expect("http client")

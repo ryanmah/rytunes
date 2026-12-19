@@ -9,7 +9,7 @@ export const creditGroups: CreditGroup[] = [
   {
     title: 'Where ryTunes comes from',
     items: [
-      { name: 'Strawberry Music Player', license: 'GPL-3.0', url: 'https://github.com/strawberrymusicplayer/strawberry', note: 'ryTunes began as a fork of Strawberry, and its repository is still one. This version is a new app in Rust and Svelte, built in Strawberry’s spirit.' },
+      { name: 'Strawberry Music Player', license: 'GPL-3.0', url: 'https://github.com/strawberrymusicplayer/strawberry', note: 'ryTunes began as a fork of Strawberry. This version is a new app in Rust and Svelte, built in Strawberry’s spirit.' },
       { name: 'Clementine', license: 'GPL-3.0', url: 'https://github.com/clementine-player/Clementine', note: 'The player Strawberry was forked from.' },
     ],
   },

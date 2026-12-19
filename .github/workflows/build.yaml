@@ -1,12 +1,13 @@
 # Builds ryTunes for Windows (NSIS installer), Linux (.deb + AppImage) and
-# macOS (.dmg) and publishes them as a GitHub pre-release tagged rust-build-N.
-# Pre-release + its own tag prefix keep these out of the C++ app's updater,
-# which reads the repo's "latest" release (tags build-N).
+# macOS (.dmg) and publishes them as a GitHub release tagged rust-build-N,
+# which Settings → Update ryTunes looks for. ryTunes moved from the
+# rytunes-tauri branch of ryanmah/strawberry (builds 1–39) to ryanmah/rytunes,
+# whose builds continue the numbering from 40.
 name: build
 
 on:
   push:
-    branches: [rytunes-tauri]
+    branches: [main, rytunes-tauri]
   workflow_dispatch:
 
 permissions:
@@ -52,17 +53,22 @@ jobs:
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
+      - name: Build number
+        shell: bash
+        run: |
+          if [ "$GITHUB_REPOSITORY" = "ryanmah/rytunes" ]; then echo "BUILD=$((GITHUB_RUN_NUMBER + 39))" >> "$GITHUB_ENV"; else echo "BUILD=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"; fi
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Lets Settings → Update compare this build with the newest release.
-          RYTUNES_BUILD: ${{ github.run_number }}
+          RYTUNES_BUILD: ${{ env.BUILD }}
         with:
-          tagName: rust-build-${{ github.run_number }}
-          releaseName: ryTunes (Rust) build ${{ github.run_number }}
+          tagName: rust-build-${{ env.BUILD }}
+          releaseName: ryTunes build ${{ env.BUILD }}
           releaseBody: ${{ github.event.head_commit.message }}
           releaseDraft: false
-          prerelease: true
+          prerelease: ${{ github.repository != 'ryanmah/rytunes' }}
 
       # Spotify, Qobuz… addons as zip files on the same release.
       - name: Addon zips
@@ -72,4 +78,4 @@ jobs:
         run: |
           mkdir -p dist-addons
           for d in addons/*/; do n=$(basename "$d"); (cd "$d" && zip -qr "../../dist-addons/ryTunes-addon-$n.zip" .); done
-          gh release upload "rust-build-${{ github.run_number }}" dist-addons/*.zip --clobber
+          gh release upload "rust-build-${{ env.BUILD }}" dist-addons/*.zip --clobber

@@ -136,7 +136,7 @@ impl Client {
         };
         Self {
             http: reqwest::Client::builder()
-                .user_agent(concat!("ryTunes/", env!("CARGO_PKG_VERSION"), " (github.com/ryanmah/strawberry)"))
+                .user_agent(concat!("ryTunes/", env!("CARGO_PKG_VERSION"), " (github.com/ryanmah/rytunes)"))
                 .connect_timeout(Duration::from_secs(6))
                 .timeout(Duration::from_secs(15))
                 .build()

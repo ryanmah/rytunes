@@ -212,7 +212,7 @@ pub fn audio_ext(url: &str) -> &'static str {
 
 pub fn http() -> reqwest::Client {
     reqwest::Client::builder()
-        .user_agent(concat!("ryTunes/", env!("CARGO_PKG_VERSION"), " ( https://github.com/ryanmah/strawberry )"))
+        .user_agent(concat!("ryTunes/", env!("CARGO_PKG_VERSION"), " ( https://github.com/ryanmah/rytunes )"))
         .timeout(Duration::from_secs(25))
         .build()
         .expect("http client")

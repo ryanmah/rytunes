@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-const REPO: &str = "ryanmah/strawberry";
+const REPO: &str = "ryanmah/rytunes";
 const TAG_PREFIX: &str = "rust-build-";
 
 /// This app's build number, stamped by CI (`RYTUNES_BUILD`); none for local builds.

@@ -276,7 +276,7 @@ impl Client {
     pub fn new(cache_dir: PathBuf) -> Self {
         Self {
             http: reqwest::Client::builder()
-                .user_agent(concat!("ryTunes/", env!("CARGO_PKG_VERSION"), " ( https://github.com/ryanmah/strawberry )"))
+                .user_agent(concat!("ryTunes/", env!("CARGO_PKG_VERSION"), " ( https://github.com/ryanmah/rytunes )"))
                 .timeout(Duration::from_secs(20))
                 .build()
                 .expect("http client"),
