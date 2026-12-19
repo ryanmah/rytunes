@@ -45,6 +45,10 @@ jobs:
 
       - run: npm ci
 
+      - name: Credits (every crate and npm package with its license)
+        shell: bash
+        run: python3 scripts/credits.py || python scripts/credits.py
+
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 

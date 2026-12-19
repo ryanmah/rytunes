@@ -982,6 +982,90 @@ struct InnioasisSetup {
     firmware_dir: String,
 }
 
+const MINI_POS_KEY: &str = "mini_player_position";
+
+/// Swaps the main window for the MiniPlayer (`open`), or back. Closing the
+/// MiniPlayer in any way brings the main window back.
+#[tauri::command]
+async fn mini_player(app: AppHandle, state: State<'_, AppState>, open: bool) -> Res<()> {
+    let main = app.get_webview_window("main");
+    if !open {
+        if let Some(m) = app.get_webview_window("mini") {
+            let _ = m.close();
+        }
+        if let Some(w) = main {
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+        return Ok(());
+    }
+    if let Some(m) = app.get_webview_window("mini") {
+        let _ = m.show();
+        let _ = m.set_focus();
+    } else {
+        const W: f64 = 400.0;
+        const H: f64 = 132.0;
+        // The last spot it was dragged to, if that screen is still there.
+        let saved: Option<(f64, f64)> = state.library.lock().setting(MINI_POS_KEY).and_then(|j| serde_json::from_str(&j).ok()).filter(|(x, y): &(f64, f64)| {
+            app.available_monitors().unwrap_or_default().iter().any(|m| {
+                let s = m.scale_factor();
+                let (pos, size) = (m.position().to_logical::<f64>(s), m.size().to_logical::<f64>(s));
+                *x >= pos.x - 40.0 && *y >= pos.y - 20.0 && *x + 80.0 <= pos.x + size.width && *y + 40.0 <= pos.y + size.height
+            })
+        });
+        let mut b = tauri::WebviewWindowBuilder::new(&app, "mini", tauri::WebviewUrl::App("index.html#mini".into()))
+            .title("ryTunes MiniPlayer")
+            .inner_size(W, H)
+            .min_inner_size(W, H)
+            .max_inner_size(W, H)
+            .resizable(false)
+            .maximizable(false)
+            .decorations(false)
+            .always_on_top(true)
+            .background_color(tauri::window::Color(0, 0, 0, 255))
+            .theme(Some(tauri::Theme::Dark));
+        b = match saved {
+            Some((x, y)) => b.position(x, y),
+            None => {
+                // Bottom right of the screen the main window is on.
+                let spot = main.as_ref().and_then(|w| w.current_monitor().ok().flatten()).map(|m| {
+                    let s = m.scale_factor();
+                    let (pos, size) = (m.position().to_logical::<f64>(s), m.size().to_logical::<f64>(s));
+                    (pos.x + size.width - W - 24.0, pos.y + size.height - H - 72.0)
+                });
+                match spot {
+                    Some((x, y)) => b.position(x, y),
+                    None => b.center(),
+                }
+            }
+        };
+        let mini = b.build().map_err(err)?;
+        let handle = app.clone();
+        let mini2 = mini.clone();
+        mini.on_window_event(move |e| match e {
+            tauri::WindowEvent::Moved(_) => {
+                if let (Ok(p), Ok(s)) = (mini2.outer_position(), mini2.scale_factor()) {
+                    let l = p.to_logical::<f64>(s);
+                    let state = handle.state::<AppState>();
+                    let _ = state.library.lock().set_setting(MINI_POS_KEY, &serde_json::to_string(&(l.x, l.y)).unwrap_or_default());
+                }
+            }
+            tauri::WindowEvent::Destroyed => {
+                if let Some(w) = handle.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+            _ => {}
+        });
+    }
+    if let Some(w) = main {
+        let _ = w.hide();
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn innioasis_detect() -> Res<innioasis::Detected> {
     tauri::async_runtime::spawn_blocking(innioasis::detect).await.map_err(err)
@@ -2444,6 +2528,7 @@ pub fn run() {
             device_plan,
             device_sync,
             device_cancel,
+            mini_player,
             innioasis_detect,
             innioasis_setup,
             innioasis_set,

@@ -253,6 +253,7 @@ export const api = {
   innioasisInstall: (path: string, model: string, packageName: string, tag: string) => invoke<void>('innioasis_install', { path, model, package: packageName, tag }),
   playerState: () => invoke<PlayerState>('player_state'),
   togglePause: () => invoke<void>('toggle_pause'),
+  miniPlayer: (open: boolean) => invoke<void>('mini_player', { open }),
   next: () => invoke<void>('next_track'),
   previous: () => invoke<void>('previous_track'),
   playIndex: (index: number) => invoke<void>('play_index', { index }),

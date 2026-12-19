@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Shuffle, SkipBack, SkipForward, Play, Pause, Repeat, Repeat1, ListMusic, Volume2, Volume1, VolumeX, Heart, MicVocal } from 'lucide-svelte';
+  import { Shuffle, SkipBack, SkipForward, Play, Pause, Repeat, Repeat1, ListMusic, Volume2, Volume1, VolumeX, Heart, MicVocal, PictureInPicture2 } from 'lucide-svelte';
   import { api, fmtTime, quality, type Repeat as RepeatMode } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import Cover from './Cover.svelte';
@@ -69,6 +69,7 @@
     <button class="icon-btn" class:on={app.route.page === 'nowPlaying' && (app.route.tab ?? 'lyrics') === 'lyrics'} title="Lyrics"
             onclick={() => app.navigate({ page: 'nowPlaying', tab: 'lyrics' })}><MicVocal size={18} /></button>
     <button class="icon-btn" class:on={app.queueOpen} title="Play queue" onclick={() => (app.queueOpen = !app.queueOpen)}><ListMusic size={18} /></button>
+    <button class="icon-btn" title="MiniPlayer" onclick={() => api.miniPlayer(true).catch((e) => app.notify(String(e)))}><PictureInPicture2 size={18} /></button>
     <button class="icon-btn" title={p.volume > 0 ? 'Mute' : 'Unmute'} onclick={toggleMute}>
       {#if p.volume === 0}<VolumeX size={18} />{:else if p.volume < 0.5}<Volume1 size={18} />{:else}<Volume2 size={18} />{/if}
     </button>

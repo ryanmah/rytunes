@@ -3,6 +3,7 @@
   import { FolderOpen, RefreshCw, Check, X, Download, ExternalLink, Plus, Trash2, Copy, Settings2 } from 'lucide-svelte';
   import { addonIcon, addonIconUrl } from '../lib/addonIcons';
   import AddonSetup from './AddonSetup.svelte';
+  import Credits from './Credits.svelte';
   import { ask } from '@tauri-apps/plugin-dialog';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { open } from '@tauri-apps/plugin-dialog';
@@ -402,6 +403,7 @@
       </div>
     {/if}
   </section>
+  <section id="credits"><Credits /></section>
 </div>
 
 <style>
