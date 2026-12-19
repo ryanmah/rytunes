@@ -59,3 +59,13 @@ jobs:
           releaseBody: ${{ github.event.head_commit.message }}
           releaseDraft: false
           prerelease: true
+
+      # Spotify, Qobuz… addons as zip files on the same release.
+      - name: Addon zips
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist-addons
+          for d in addons/*/; do n=$(basename "$d"); (cd "$d" && zip -qr "../../dist-addons/ryTunes-addon-$n.zip" .); done
+          gh release upload "rust-build-${{ github.run_number }}" dist-addons/*.zip --clobber

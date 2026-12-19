@@ -363,12 +363,24 @@ pub fn host_allowed(permissions: &[String], url: &str) -> bool {
 
 impl Host {
     fn new(m: &Manifest) -> Self {
+        // Redirects may only lead to hosts the addon is allowed to reach.
+        let perms = m.permissions.clone();
+        let policy = reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= 10 {
+                attempt.error("too many redirects")
+            } else if host_allowed(&perms, attempt.url().as_str()) {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        });
         Self {
             id: m.id.clone(),
             name: m.name.clone(),
             permissions: m.permissions.clone(),
             data: Mutex::new(None),
             http: reqwest::blocking::Client::builder()
+                .redirect(policy)
                 .user_agent(concat!("ryTunes/", env!("CARGO_PKG_VERSION")))
                 .connect_timeout(Duration::from_secs(10))
                 .timeout(Duration::from_secs(40))
