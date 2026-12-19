@@ -8,4 +8,5 @@ for qobuz). Every release on GitHub also has them attached.
   downloads through YouTube Music matches. Needs your own Spotify developer
   app (Spotify Premium); the steps are in the addon's settings.
 - **qobuz**: streaming with a Qobuz subscription, favourites, playlists and
-  purchases; bought albums download as FLAC.
+  purchases; downloads as FLAC (anything you can stream, or bought albums only,
+  set under Downloads).
