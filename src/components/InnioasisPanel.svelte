@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { link } from '../lib/links';
+  import { link, openLink } from '../lib/links';
   import { untrack } from 'svelte';
-  import { Cpu, Download, ExternalLink, FolderOpen, LoaderCircle, RotateCw, TriangleAlert, ChevronDown, Check, Wifi } from 'lucide-svelte';
+  import { Cpu, Download, ExternalLink, FolderOpen, LoaderCircle, RotateCw, TriangleAlert, Check, Wifi, Ellipsis } from 'lucide-svelte';
   import { ask } from '@tauri-apps/plugin-dialog';
   import { open } from '@tauri-apps/plugin-dialog';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
@@ -173,7 +173,13 @@
     <div class="top">
       <div class="logo">{#if p.icon}<img src={p.icon} alt="" />{:else}<Cpu size={18} />{/if}</div>
       <div class="meta">
-        <div class="name">{p.name}{#if r?.prerelease}<span class="tag">Beta</span>{/if}</div>
+        <div class="name">
+          {p.name}{#if r?.prerelease}<span class="tag">Beta</span>{/if}
+          {#if (p.installFirst && p.installFirstWhen.length) || p.wipesData}
+            {@const text = [p.installFirst && p.installFirstWhen.length ? `If your player has ${p.installFirstWhen.map(projectName).join(', ')} on it, install ${projectName(p.installFirst)} first.` : '', p.wipesData ? 'Erases the music and settings on the player.' : ''].filter(Boolean).join(' ')}
+            <button type="button" class="caution" aria-label={text}><TriangleAlert size={14} /><span class="tip">{text}</span></button>
+          {/if}
+        </div>
         {#if r}
           <div class="sub">{r.name !== r.tag ? `${r.name} · ` : ''}{r.tag} · {day(r.published)}{r.size ? ` · ${fmtBytes(r.size)}` : ''}</div>
         {:else if p.error}
@@ -186,10 +192,6 @@
     </div>
 
     {#if p.description}<p class="desc">{p.description}</p>{/if}
-    {#if p.installFirst && p.installFirstWhen.length}
-      <p class="warn"><TriangleAlert size={13} /> If your player has {p.installFirstWhen.map(projectName).join(', ')} on it, install {projectName(p.installFirst)} first.</p>
-    {/if}
-    {#if p.wipesData}<p class="warn"><TriangleAlert size={13} /> Erases the music and settings on the player.</p>{/if}
 
     {#if r}
       {@const b = busy[r.url]}
@@ -205,18 +207,23 @@
             {#if b === 'download'}<LoaderCircle size={12} class="spin" />{:else}<Download size={12} />{/if}
             {b === 'download' ? 'Downloading…' : 'Install'}
           </button>
-          <button class="pill small" disabled={!!b} title="Install with Innioasis Updater's own steps instead" onclick={() => install(p, r)}>{b === 'install' ? 'Opening…' : 'In Innioasis Updater'}</button>
         {:else}
           <button class="pill small selected" disabled={!!b} onclick={() => install(p, r)}>
             {#if b}<LoaderCircle size={12} class="spin" />{:else}<Download size={12} />{/if}
             {b === 'download' ? 'Downloading…' : b === 'install' ? 'Opening…' : setup?.updater ? 'Install' : 'Download'}
           </button>
         {/if}
-        {#if files[r.url]}<button class="pill small" onclick={() => revealItemInDir(files[r.url])}><FolderOpen size={12} /> Show file</button>{/if}
-        {#if r.notes}
-          <button class="pill small ghost" onclick={() => (openNotes[p.repo + r.tag] = !openNotes[p.repo + r.tag])}>What's new <ChevronDown size={12} /></button>
+        {#if (p.direct && setup?.updater) || files[r.url] || r.notes || p.postInstall}
+          <button class="icon-btn more" aria-label="More options" disabled={!!b} onclick={(e) => {
+            const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            app.openMenu(new MouseEvent('click', { clientX: at.left, clientY: at.bottom + 4 }), [
+              ...(p.direct && setup?.updater ? [{ label: 'Install in Innioasis Updater', action: () => install(p, r) }] : []),
+              ...(files[r.url] ? [{ label: 'Show downloaded file', action: () => revealItemInDir(files[r.url]) }] : []),
+              ...(r.notes ? [{ label: openNotes[p.repo + r.tag] ? "Hide what's new" : "What's new", action: () => (openNotes[p.repo + r.tag] = !openNotes[p.repo + r.tag]) }] : []),
+              ...(p.postInstall ? [{ label: 'After installing (guide)', action: () => openLink(p.postInstall!) }] : []),
+            ]);
+          }}><Ellipsis size={16} /></button>
         {/if}
-        {#if p.postInstall}<button class="pill small ghost" use:link={p.postInstall!}>After installing</button>{/if}
       </div>
       {#if b === 'download'}
         <div class="bar"><span style:width="{pr?.total ? Math.round((pr.done / pr.total) * 100) : 0}%"></span></div>
@@ -361,8 +368,10 @@
   .tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; padding: 1px 6px; border-radius: 4px; background: var(--accent-badge-bg, rgba(255, 80, 80, 0.15)); color: var(--accent-badge-text); }
   .sub { font-size: 12px; color: var(--text-tertiary); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .desc { font-size: 12px; color: var(--text-secondary); margin: 8px 0 0; }
-  .warn { font-size: 12px; color: var(--accent-badge-text); margin: 8px 0 0; display: flex; gap: 6px; align-items: flex-start; line-height: 1.4; }
-  .warn :global(svg) { flex-shrink: 0; margin-top: 2px; }
+  .caution { position: relative; display: inline-flex; background: none; border: 0; padding: 0; color: var(--accent-badge-text); cursor: help; outline: none; }
+  .caution .tip { display: none; position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%); z-index: 20; width: 240px; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated, #222); border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); color: var(--text-primary, #fff); font-size: 12px; font-weight: 500; line-height: 1.45; white-space: normal; }
+  .caution:hover .tip, .caution:focus .tip { display: block; }
+  .more { margin-left: auto; }
   .actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
   .ghost { background: transparent; }
   select { height: 28px; border-radius: 7px; background: var(--bg-control); color: #fff; border: 1px solid var(--border-strong); padding: 0 6px; font-size: 12px; color-scheme: dark; max-width: 190px; }
