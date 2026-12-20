@@ -8,6 +8,8 @@ name: build
 on:
   push:
     branches: [main, rytunes-tauri]
+    # Docs-only changes publish the site (docs.yaml), not a new build.
+    paths-ignore: [docs/**, mkdocs.yml, .github/workflows/docs.yaml, README.md]
   workflow_dispatch:
 
 permissions:
@@ -58,6 +60,35 @@ jobs:
         run: |
           if [ "$GITHUB_REPOSITORY" = "ryanmah/rytunes" ]; then echo "BUILD=$((GITHUB_RUN_NUMBER + 39))" >> "$GITHUB_ENV"; else echo "BUILD=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"; fi
 
+      # Installers are named after the build: ryTunes_0.1.52_x64-setup.exe.
+      - name: Version
+        shell: bash
+        run: node -e "const f='src-tauri/tauri.conf.json';const c=JSON.parse(require('fs').readFileSync(f));c.version='0.1.'+process.env.BUILD;require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+
+      # What changed, then how to install, on every release.
+      - name: Release notes
+        shell: bash
+        env:
+          CHANGES: ${{ github.event.head_commit.message }}
+        run: |
+          V="0.1.$BUILD"
+          {
+            echo 'NOTES<<RYTUNES_NOTES_END'
+            printf '%s\n\n' "$CHANGES"
+            echo '## Download'
+            echo
+            echo '| System | File |'
+            echo '|---|---|'
+            echo "| Windows 10 and 11 | \`ryTunes_${V}_x64-setup.exe\` |"
+            echo "| macOS (Apple silicon) | \`ryTunes_${V}_aarch64.dmg\` |"
+            echo "| Linux | \`ryTunes_${V}_amd64.AppImage\` or \`ryTunes_${V}_amd64.deb\` |"
+            echo
+            echo 'The `ryTunes-addon-*.zip` files are addons: install them in Settings → Addons → Install from file. The Qobuz, Tidal and Spotify addons use unofficial access to those services; read [Streaming services](https://ryanmah.github.io/rytunes/guide/streaming/) before using them.'
+            echo
+            echo 'New to ryTunes? See [Installing](https://ryanmah.github.io/rytunes/install/) (Windows and macOS will warn that the app is unsigned) and the [user guide](https://ryanmah.github.io/rytunes/).'
+            echo 'RYTUNES_NOTES_END'
+          } >> "$GITHUB_ENV"
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -66,7 +97,7 @@ jobs:
         with:
           tagName: rust-build-${{ env.BUILD }}
           releaseName: ryTunes build ${{ env.BUILD }}
-          releaseBody: ${{ github.event.head_commit.message }}
+          releaseBody: ${{ env.NOTES }}
           releaseDraft: false
           prerelease: ${{ github.repository != 'ryanmah/rytunes' }}
 

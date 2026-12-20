@@ -1,6 +1,6 @@
 # ryTunes addons
 
-Each folder is a zip addon (see docs/ADDONS.md, "Zip addons"). To build the
+Each folder is a zip addon (see docs/extensions/zip-addons.md, or https://ryanmah.github.io/rytunes/extensions/). To build the
 zips: `cd addons/spotify && zip -r ../../ryTunes-addon-spotify.zip .` (same
 for the others). Every release on GitHub also has them attached.
 

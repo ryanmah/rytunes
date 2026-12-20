@@ -12,7 +12,7 @@
 //!
 //! It answers by defining global functions: `home()`, `browse(id)`,
 //! `search(q)`, `resolve(id, intent)` and optionally `status()` and actions
-//! named in its manifest. See docs/ADDONS.md.
+//! named in its manifest. See docs/extensions/zip-addons.md.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};

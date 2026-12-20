@@ -1,0 +1,61 @@
+site_name: ryTunes
+site_description: A music player for your own music, with YouTube Music, radio, podcasts, streaming addons and device sync.
+site_url: https://ryanmah.github.io/rytunes/
+repo_url: https://github.com/ryanmah/rytunes
+repo_name: ryanmah/rytunes
+edit_uri: edit/main/docs/
+copyright: ryTunes is free software under the GNU GPL v3.
+
+theme:
+  name: material
+  palette:
+    - scheme: slate
+      primary: red
+      accent: red
+      toggle:
+        icon: material/brightness-4
+        name: Light mode
+    - scheme: default
+      primary: red
+      accent: red
+      toggle:
+        icon: material/brightness-7
+        name: Dark mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - content.code.copy
+  icon:
+    repo: fontawesome/brands/github
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.details
+
+nav:
+  - Home: index.md
+  - Installing: install.md
+  - Using ryTunes:
+      - Your library: guide/library.md
+      - Playing music: guide/playback.md
+      - YouTube Music: guide/youtube-music.md
+      - Streaming services: guide/streaming.md
+      - Radio and podcasts: guide/radio-podcasts.md
+      - Devices: guide/devices.md
+      - Addons: guide/addons.md
+      - The Claude assistant: guide/assistant.md
+  - Making addons:
+      - Your first addon: extensions/index.md
+      - Zip addons: extensions/zip-addons.md
+      - Web addons: extensions/web-addons.md
+      - Pages and items: extensions/pages.md
+  - Troubleshooting: troubleshooting.md
+  - Building from source: development.md

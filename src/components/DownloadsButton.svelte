@@ -20,7 +20,12 @@
       if (!g) map.set(key, (g = { key, title: d.album || 'Songs', artist: d.artist, thumbnail: d.thumbnail, source: d.source ?? '', items: [] }));
       g.items.push(d);
     }
-    return [...map.values()].reverse();
+    // Lists with failed songs first, then ones still going, then the rest;
+    // newest first within each.
+    const rank = (g: Group) => (g.items.some((d) => d.status === 'failed') ? 0 : g.items.some((d) => d.status === 'queued' || d.status === 'downloading') ? 1 : 2);
+    const order = [...map.values()].reverse();
+    for (const g of order) g.items.sort((a, b) => Number(b.status === 'failed') - Number(a.status === 'failed'));
+    return order.map((g, i) => ({ g, i })).sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i).map((x) => x.g);
   });
   const pct = (items: DlItem[]) =>
     items.length ? Math.round(items.reduce((n, d) => n + (d.status === 'downloading' ? d.progress : d.status === 'queued' ? 0 : 100), 0) / items.length) : 0;
@@ -85,7 +90,8 @@
     <div class="pop" role="dialog" aria-label="Downloads">
       <div class="head">
         <h3>Downloads</h3>
-        <span class="sum">{active.length ? `${active.length} left · ${overall}%` : app.downloads.length ? 'All done' : ''}</span>
+        {#if failed}<button class="pill small retryall" onclick={retry} title="Try every failed download again"><RotateCcw size={12} /> Retry all failed ({failed})</button>{/if}
+        <span class="sum">{active.length ? `${active.length} left · ${overall}%` : app.downloads.length ? (failed ? '' : 'All done') : ''}</span>
       </div>
 
       {#if sync}
@@ -157,7 +163,6 @@
 
       {#if failed || finished}
         <div class="actions">
-          {#if failed}<button class="pill small" onclick={retry}><RotateCcw size={12} /> Retry {failed} failed</button>{/if}
           {#if finished}<button class="pill small" onclick={() => api.ytClearFinished()}><Eraser size={12} /> Clear finished</button>{/if}
         </div>
       {/if}
@@ -214,4 +219,5 @@
   .actions { display: flex; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
   .src { font-size: 10px; font-weight: 600; color: var(--text-secondary); background: rgba(255,255,255,0.08); border-radius: 3px; padding: 0 4px; margin-right: 5px; }
   .idet { display: block; font-size: 11px; color: var(--text-tertiary, var(--text-secondary)); }
+  .retryall { margin-left: auto; margin-right: 8px; }
 </style>

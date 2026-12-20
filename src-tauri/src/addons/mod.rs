@@ -1,7 +1,7 @@
 //! Addons: media sources that plug into ryTunes. Each one gets a sidebar
 //! entry, its own pages, and a "Search <name>" button on the search page.
 //!
-//! The protocol (docs/ADDONS.md) is three requests that each return a
+//! The protocol (docs/extensions/web-addons.md) is three requests that each return a
 //! [`Page`]: `home`, `browse(id)` and `search(q)`. A page is sections of
 //! items; an item either opens another page (`browse`) or plays (`play`).
 //! Built-in addons (NTS) implement it in Rust; anyone can host an addon as a

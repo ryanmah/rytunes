@@ -1,0 +1,17 @@
+{
+  "id": "internet-archive",
+  "name": "Internet Archive",
+  "description": "Live concerts and free music from the Internet Archive.",
+  "version": "1.0.0",
+  "protocol": 2,
+  "main": "main.js",
+  "icon": "lucide:library",
+  "searchHint": "Search the Internet Archive",
+  "capabilities": ["home", "search"],
+  "permissions": ["archive.org"],
+  "settings": [
+    { "key": "collection", "label": "Collection", "type": "select", "options": ["Live concerts (etree)", "Netlabels", "All audio"] }
+  ],
+  "help": "An example addon from the ryTunes docs. Everything here is free to stream from archive.org.",
+  "links": [{ "label": "Internet Archive", "url": "https://archive.org/details/audio" }]
+}

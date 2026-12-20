@@ -8,7 +8,8 @@
   let settings = $state<YtSettings | null>(null);
   $effect(() => { app.route; api.ytSettings().then((s) => (settings = s)); });
 
-  const items = $derived(app.downloads.slice().reverse());
+  // Newest first, with failed ones on top.
+  const items = $derived(app.downloads.slice().reverse().sort((a, b) => Number(b.status === 'failed') - Number(a.status === 'failed')));
   const active = $derived(app.downloads.filter((d) => d.status === 'downloading').length);
   const queued = $derived(app.downloads.filter((d) => d.status === 'queued').length);
   const failed = $derived(app.downloads.filter((d) => d.status === 'failed').length);
@@ -57,7 +58,7 @@
       {/each}
     </div>
     <div class="actions">
-      {#if failed}<button class="pill small" onclick={retry}><RotateCcw size={12} /> Retry {failed} failed</button>{/if}
+      {#if failed}<button class="pill small" onclick={retry}><RotateCcw size={12} /> Retry all failed ({failed})</button>{/if}
       {#if finished}<button class="pill small" onclick={() => api.ytClearFinished()}><Eraser size={12} /> Clear finished</button>{/if}
     </div>
   {/if}
