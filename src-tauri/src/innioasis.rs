@@ -64,18 +64,44 @@ pub struct Detected {
     pub state: String,
     pub usb: String,
     pub product: String,
+    /// "Y2 Reborn" when the player runs Reborn (Y2Linux), which shows up on
+    /// USB as a Linux device rather than a MediaTek one.
+    pub system: String,
+}
+
+/// Y2 Reborn's USB gadget (Linux Foundation's gadget vendor id, with its own
+/// manufacturer string): see Y2Linux's usb/gadget.rs.
+const REBORN: (u16, u16) = (0x0525, 0xA4AA);
+
+fn is_reborn(d: &nusb::DeviceInfo) -> bool {
+    (d.vendor_id(), d.product_id()) == REBORN
+        && (d.manufacturer_string().is_some_and(|m| m.eq_ignore_ascii_case("Y2Linux"))
+            || d.serial_number().is_some_and(|s| s.to_ascii_uppercase().starts_with("Y2LINUX"))
+            || d.product_string().is_some_and(|p| p.eq_ignore_ascii_case("Y2")))
 }
 
 pub fn detect() -> Detected {
     use nusb::MaybeFuture;
     if cfg!(debug_assertions) {
         if let Ok(s) = std::env::var("RYTUNES_INNIOASIS_FAKE") {
-            return Detected { state: s, usb: "0E8D:2000".into(), product: "MT65xx Preloader".into() };
+            if s == "reborn" {
+                return Detected { state: "on".into(), usb: "0525:A4AA".into(), product: "Y2".into(), system: "Y2 Reborn".into() };
+            }
+            return Detected { state: s, usb: "0E8D:2000".into(), product: "MT65xx Preloader".into(), system: String::new() };
         }
     }
     let Ok(list) = nusb::list_devices().wait() else { return Detected { state: "none".into(), ..Default::default() } };
     let mut found: Option<Detected> = None;
-    for d in list.filter(|d| d.vendor_id() == MEDIATEK) {
+    for d in list {
+        if is_reborn(&d) {
+            if found.is_none() {
+                found = Some(Detected { state: "on".into(), usb: format!("{:04X}:{:04X}", REBORN.0, REBORN.1), product: d.product_string().unwrap_or_default().to_string(), system: "Y2 Reborn".into() });
+            }
+            continue;
+        }
+        if d.vendor_id() != MEDIATEK {
+            continue;
+        }
         let flash = FLASH_PIDS.contains(&d.product_id());
         // MediaTek also makes the Wi-Fi/Bluetooth chips inside many laptops,
         // on USB with the same vendor id. A player running its software shows
@@ -87,6 +113,7 @@ pub fn detect() -> Detected {
             state: if flash { "flash" } else { "on" }.into(),
             usb: format!("{:04X}:{:04X}", d.vendor_id(), d.product_id()),
             product: d.product_string().unwrap_or_default().to_string(),
+            system: String::new(),
         };
         // A device in install mode wins over one that's merely on.
         if flash || found.is_none() {

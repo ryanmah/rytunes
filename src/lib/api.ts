@@ -343,7 +343,7 @@ export function fmtBytes(n: number): string {
   return `${Math.round(n / 1024)} KB`;
 }
 
-export interface InnioasisDetected { state: 'none' | 'on' | 'flash'; usb: string; product: string }
+export interface InnioasisDetected { state: 'none' | 'on' | 'flash'; usb: string; product: string; system: string }
 export interface InnioasisSetup {
   updater: string | null;
   updaterPage: string;

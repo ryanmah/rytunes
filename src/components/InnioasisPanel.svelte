@@ -9,7 +9,7 @@
   import { app } from '../lib/app.svelte';
 
   let setup = $state<InnioasisSetup | null>(null);
-  let detected = $state<InnioasisDetected>({ state: 'none', usb: '', product: '' });
+  let detected = $state<InnioasisDetected>({ state: 'none', usb: '', product: '', system: '' });
   let model = $state<'Y1' | 'Y2'>('Y2');
   let packages = $state<FirmwarePackage[] | null>(null);
   let loadError = $state<string | null>(null);
@@ -34,7 +34,11 @@
   }
   $effect(() => {
     untrack(() => loadSetup());
-    const poll = () => api.innioasisDetect().then((d) => (detected = d)).catch(() => {});
+    const poll = () => api.innioasisDetect().then((d) => {
+      detected = d;
+      // Reborn only runs on the Y2.
+      if (d.system === 'Y2 Reborn' && model !== 'Y2') setModel('Y2');
+    }).catch(() => {});
     poll();
     const t = setInterval(poll, 3000);
     const un = events.innioasisProgress((p) => (progress[p.url] = { done: p.done, total: p.total }));
@@ -148,12 +152,16 @@
     try { await api.innioasisInstall('', model, '', ''); } catch (e) { app.notify(String(e)); }
   }
 
-  $effect(() => { if (detected.state !== 'none' && !packages && !loading && !loadError) untrack(() => loadCatalogue()); });
+  // Shown when a player is found, or when asked for (one that isn't recognised).
+  let forced = $state(false);
+  const shown = $derived(detected.state !== 'none' || forced);
+  $effect(() => { if (shown && !packages && !loading && !loadError) untrack(() => loadCatalogue()); });
 
   const official = $derived(packages?.filter((p) => p.official) ?? []);
   const community = $derived(packages?.filter((p) => !p.official) ?? []);
   const status = $derived(
     detected.state === 'flash' ? { text: 'Plugged in while switched off: ready to install', on: true }
+    : detected.state === 'on' && detected.system ? { text: `Running ${detected.system}, plugged in`, on: true }
     : detected.state === 'on' ? { text: 'Switched on and plugged in', on: true }
     : { text: 'Firmware for your player, ready when you plug it in', on: false },
   );
@@ -266,7 +274,9 @@
 {/snippet}
 
 <!-- Only while an Innioasis player is plugged in. -->
-{#if detected.state !== 'none'}
+{#if !shown}
+  <p class="notseen"><button class="link" onclick={() => (forced = true)}>Innioasis Y1 or Y2 plugged in but not showing up? Show its firmware</button></p>
+{:else}
 <section class="innio">
   <div class="head">
     <div class="dev-ico" class:on={status.on}><Cpu size={22} /></div>
@@ -277,6 +287,7 @@
     <div class="seg">
       {#each ['Y2', 'Y1'] as m (m)}<button class:sel={model === m} onclick={() => setModel(m as 'Y1' | 'Y2')}>{m}</button>{/each}
     </div>
+    {#if forced && detected.state === 'none'}<button class="pill small ghost" onclick={() => (forced = false)}>Hide</button>{/if}
     <button class="icon-btn" title="Check for new firmware" onclick={() => loadCatalogue(true)}><RotateCw size={14} class={loading ? 'spin' : ''} /></button>
   </div>
 
@@ -361,6 +372,9 @@
   .notes { white-space: pre-wrap; font: inherit; font-size: 12px; color: var(--text-secondary); background: rgba(0, 0, 0, 0.25); border-radius: 8px; padding: 10px; margin: 10px 0 0; max-height: 220px; overflow: auto; }
   .err { color: var(--accent-badge-text); font-size: 13px; }
   .sub.err { font-size: 12px; }
+  .notseen { margin: 18px 0 0; font-size: 12px; }
+  .notseen .link { color: var(--text-tertiary); }
+  .notseen .link:hover { color: var(--text-secondary); }
   .flash { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(0, 0, 0, 0.25); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
   .flash .bar { width: 100%; margin-top: 2px; }
   .flash.ok .fl-title { color: #3ddc84; }
