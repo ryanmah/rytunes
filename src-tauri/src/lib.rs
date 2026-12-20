@@ -13,6 +13,7 @@ mod nts;
 mod opus;
 mod dash;
 mod innioasis;
+mod ipod;
 mod shortcuts;
 mod matching;
 mod tagging;
@@ -923,8 +924,17 @@ async fn device_forget(state: State<'_, AppState>, root: String) -> Res<()> {
 /// What a sync would copy and remove, without doing it.
 #[tauri::command]
 async fn device_plan(state: State<'_, AppState>, config: sync::DeviceConfig) -> Res<sync::Plan> {
+    let lib = state.library.lock();
+    if ipod_sync(&lib, &config) {
+        return ipod::plan(&lib, &config).map_err(|e| format!("{e:#}"));
+    }
     let root = current_folder(&state).ok_or("Choose your music folder in Settings first.")?;
-    sync::plan(&state.library.lock(), &config, Path::new(&root)).map_err(|e| format!("{e:#}"))
+    sync::plan(&lib, &config, Path::new(&root)).map_err(|e| format!("{e:#}"))
+}
+
+/// Whether a device is an iPod to sync through its own database.
+fn ipod_sync(lib: &Library, config: &sync::DeviceConfig) -> bool {
+    config.ipod_database && device_addon_on(lib, "ipod") && ipod::is_ipod(Path::new(&config.root))
 }
 
 #[derive(Serialize, Clone)]
@@ -947,6 +957,14 @@ async fn device_sync(app: AppHandle, state: State<'_, AppState>, config: sync::D
     let (cancel, busy) = (state.sync_cancel.clone(), state.syncing.clone());
     std::thread::spawn(move || {
         let result = Library::open(&db_path).and_then(|lib| {
+            if ipod_sync(&lib, &config) {
+                let sel = ipod::snapshot(&lib, &config)?;
+                drop(lib);
+                let h = app.clone();
+                return ipod::run(&sel, &config, &cancel, move |p| {
+                    let _ = h.emit("sync-progress", &p);
+                });
+            }
             let plan = sync::plan(&lib, &config, Path::new(&lib_root))?;
             let h = app.clone();
             sync::run(&config, &plan, &cancel, move |p| {
@@ -972,6 +990,54 @@ async fn device_sync(app: AppHandle, state: State<'_, AppState>, config: sync::D
         let _ = app.emit("sync-done", done);
     });
     Ok(())
+}
+
+// ---- iPod addon --------------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IpodStatus {
+    ipods: Vec<ipod::Ipod>,
+    /// An iPod is plugged in but not showing as a drive.
+    unmounted: bool,
+}
+
+#[tauri::command]
+async fn ipod_detect() -> Res<IpodStatus> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let ipods = ipod::find();
+        let unmounted = ipods.is_empty() && ipod::plugged_in_not_mounted();
+        IpodStatus { ipods, unmounted }
+    })
+    .await
+    .map_err(err)
+}
+
+#[tauri::command]
+async fn ipod_rockbox_builds(target: String) -> Res<Vec<ipod::RockboxBuild>> {
+    tauri::async_runtime::spawn_blocking(move || ipod::rockbox_builds(&target)).await.map_err(err)?.map_err(|e| {
+        if e.downcast_ref::<reqwest::Error>().is_some_and(|r| r.is_connect() || r.is_timeout()) {
+            "Couldn't reach download.rockbox.org. Check your internet connection.".to_string()
+        } else {
+            format!("Couldn't get the Rockbox builds: {e:#}")
+        }
+    })
+}
+
+/// Puts a Rockbox build on the iPod; "ipod-progress" events report the download.
+#[tauri::command]
+async fn ipod_install_rockbox(app: AppHandle, root: String, build: ipod::RockboxBuild) -> Res<()> {
+    if !ipod::is_ipod(Path::new(&root)) {
+        return Err("That isn't an iPod.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        ipod::install_rockbox(Path::new(&root), &build, |done, total| {
+            let _ = app.emit("ipod-progress", serde_json::json!({ "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(err)?
+    .map_err(|e| format!("{e:#}"))
 }
 
 const INNIOASIS_UPDATER_KEY: &str = "innioasis_updater";
@@ -1125,6 +1191,61 @@ async fn innioasis_set(state: State<'_, AppState>, model: Option<String>, update
 #[tauri::command]
 async fn innioasis_catalogue(model: String, refresh: bool) -> Res<Vec<innioasis::Package>> {
     tauri::async_runtime::spawn_blocking(move || innioasis::catalogue(&model, refresh)).await.map_err(err)?.map_err(|e| format!("{e:#}"))
+}
+
+/// Installs a downloaded package from ryTunes with Innioasis Updater's
+/// headless installer; "innioasis-flash" events report each step.
+#[tauri::command]
+async fn innioasis_flash(app: AppHandle, state: State<'_, AppState>, path: String, model: String, keep_data: bool) -> Res<()> {
+    let configured = state.library.lock().setting(INNIOASIS_UPDATER_KEY);
+    let updater = innioasis::find_updater(configured.as_deref()).ok_or("Installing needs Innioasis Updater (ryTunes uses its installer). Install it, or set where it is.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        innioasis::flash(&updater, std::path::Path::new(&path), &model, keep_data, |e| {
+            let _ = app.emit("innioasis-flash", e);
+        })
+    })
+    .await
+    .map_err(err)?
+    .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn innioasis_flash_cancel() {
+    innioasis::cancel_flash();
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RadioFirmware {
+    path: String,
+    /// Mounted drives with a Firmware folder (the player, or its SD card).
+    targets: Vec<String>,
+}
+
+/// Gets system.img for Y2 Reborn's Wi-Fi and Bluetooth.
+#[tauri::command]
+async fn innioasis_reborn_radio(app: AppHandle) -> Res<RadioFirmware> {
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        innioasis::reborn_radio_firmware(|done, total| {
+            let _ = app.emit("innioasis-progress", serde_json::json!({ "url": innioasis::REBORN_RADIO_URL, "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(err)?
+    .map_err(|e| format!("{e:#}"))?;
+    let targets = sync::drives().into_iter().map(|d| PathBuf::from(d.mount).join("Firmware")).filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).collect();
+    Ok(RadioFirmware { path: path.to_string_lossy().into(), targets })
+}
+
+/// Copies system.img into a Firmware folder on the player or its card.
+#[tauri::command]
+async fn innioasis_copy_radio(path: String, target: String) -> Res<()> {
+    let src = PathBuf::from(&path);
+    let dir = PathBuf::from(&target);
+    if src.file_name().is_none_or(|n| n != "system.img") || !dir.is_dir() || dir.file_name().is_none_or(|n| !n.to_string_lossy().eq_ignore_ascii_case("firmware")) {
+        return Err("That isn't a Firmware folder.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || std::fs::copy(&src, dir.join("system.img")).map(|_| ())).await.map_err(err)?.map_err(|e| format!("Couldn't copy system.img: {e}"))
 }
 
 /// Downloads a release's package; "innioasis-progress" events report progress.
@@ -1592,10 +1713,45 @@ fn disabled_builtins(lib: &Library) -> Vec<String> {
 const ASSISTANT_REMOVED_KEY: &str = "assistant_removed";
 const BUNDLED_KEY: &str = "bundled_addons";
 
-fn assistant_manifest() -> addons::Manifest {
-    let mut m: addons::Manifest = serde_json::from_str(include_str!("../../addons/assistant/manifest.json")).expect("assistant manifest");
+/// Features inside ryTunes packaged as addons: they can be removed and added
+/// back from their zip, and the device ones switched off.
+const BUILTINS: &[(&str, &str)] = &[
+    ("assistant", include_str!("../../addons/assistant/manifest.json")),
+    ("innioasis", include_str!("../../addons/innioasis/manifest.json")),
+    ("ipod", include_str!("../../addons/ipod/manifest.json")),
+];
+const BUILTINS_REMOVED_KEY: &str = "builtins_removed";
+
+fn builtin_manifest(id: &str) -> Option<addons::Manifest> {
+    let (_, json) = BUILTINS.iter().find(|(i, _)| *i == id)?;
+    let mut m: addons::Manifest = serde_json::from_str(json).ok()?;
     m.builtin = true;
-    m
+    Some(m)
+}
+
+fn removed_builtins(lib: &Library) -> Vec<String> {
+    let mut v: Vec<String> = lib.setting(BUILTINS_REMOVED_KEY).and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
+    if lib.setting(ASSISTANT_REMOVED_KEY).as_deref() == Some("1") && !v.iter().any(|x| x == "assistant") {
+        v.push("assistant".into());
+    }
+    v
+}
+
+fn set_builtin_removed(lib: &Library, id: &str, removed: bool) -> Result<(), String> {
+    let mut v = removed_builtins(lib);
+    v.retain(|x| x != id);
+    if removed {
+        v.push(id.to_string());
+    }
+    if id == "assistant" {
+        lib.set_setting(ASSISTANT_REMOVED_KEY, if removed { "1" } else { "0" }).map_err(err)?;
+    }
+    lib.set_setting(BUILTINS_REMOVED_KEY, &serde_json::to_string(&v).map_err(err)?).map_err(err)
+}
+
+/// Whether a device addon (Innioasis, iPod) is installed and switched on.
+fn device_addon_on(lib: &Library, id: &str) -> bool {
+    !removed_builtins(lib).iter().any(|x| x == id) && !disabled_builtins(lib).iter().any(|x| x == id)
 }
 
 /// Addons that come with ryTunes (NTS) are installed once, like any zip
@@ -1652,8 +1808,11 @@ fn newer(a: &str, b: &str) -> bool {
 async fn addons_list(state: State<'_, AppState>) -> Res<Vec<addons::AddonInfo>> {
     let lib = state.library.lock();
     let mut out = vec![];
-    if lib.setting(ASSISTANT_REMOVED_KEY).as_deref() != Some("1") {
-        out.push(addons::AddonInfo { enabled: lib.setting(mcp::SETTING_KEY).as_deref() == Some("1"), manifest: assistant_manifest(), manifest_url: String::new() });
+    let removed = removed_builtins(&lib);
+    for (id, _) in BUILTINS.iter().filter(|(id, _)| !removed.iter().any(|r| r == id)) {
+        let Some(manifest) = builtin_manifest(id) else { continue };
+        let enabled = if *id == "assistant" { lib.setting(mcp::SETTING_KEY).as_deref() == Some("1") } else { device_addon_on(&lib, id) };
+        out.push(addons::AddonInfo { enabled, manifest, manifest_url: String::new() });
     }
     out.extend(installed_addons(&lib).into_iter().map(|a| addons::AddonInfo { manifest: a.manifest, enabled: a.enabled, manifest_url: a.manifest_url }));
     Ok(out)
@@ -1682,7 +1841,7 @@ async fn addon_install_file(state: State<'_, AppState>, path: String) -> Res<add
     let lib = state.library.lock();
     if m.kind == "builtin" {
         // Adds the built-in feature back; it's switched on from its row.
-        lib.set_setting(ASSISTANT_REMOVED_KEY, "0").map_err(err)?;
+        set_builtin_removed(&lib, &m.id, false)?;
         return Ok(m);
     }
     let mut list = installed_addons(&lib);
@@ -1753,7 +1912,10 @@ async fn addon_remove(state: State<'_, AppState>, id: String) -> Res<()> {
         let lib = state.library.lock();
         lib.set_setting(mcp::SETTING_KEY, "0").map_err(err)?;
         mcp::stop();
-        return lib.set_setting(ASSISTANT_REMOVED_KEY, "1").map_err(err);
+        return set_builtin_removed(&lib, "assistant", true);
+    }
+    if builtin_manifest(&id).is_some() {
+        return set_builtin_removed(&state.library.lock(), &id, true);
     }
     let removed = {
         let lib = state.library.lock();
@@ -1775,6 +1937,14 @@ async fn addon_set_enabled(app: AppHandle, state: State<'_, AppState>, id: Strin
         return mcp_set_enabled(app, state, enabled).await;
     }
     let lib = state.library.lock();
+    if builtin_manifest(&id).is_some() {
+        let mut off = disabled_builtins(&lib);
+        off.retain(|x| x != &id);
+        if !enabled {
+            off.push(id.clone());
+        }
+        return lib.set_setting(ADDONS_OFF_KEY, &serde_json::to_string(&off).map_err(err)?).map_err(err);
+    }
     let mut list = installed_addons(&lib);
     for a in &mut list {
         if a.manifest.id == id {
@@ -2660,6 +2830,13 @@ pub fn run() {
             innioasis_catalogue,
             innioasis_download,
             innioasis_install,
+            innioasis_flash,
+            ipod_detect,
+            ipod_rockbox_builds,
+            ipod_install_rockbox,
+            innioasis_flash_cancel,
+            innioasis_reborn_radio,
+            innioasis_copy_radio,
             podcast_subscribe,
             podcast_unsubscribe,
             podcast_list,

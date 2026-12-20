@@ -1,0 +1,10 @@
+{
+  "id": "ipod",
+  "name": "iPod",
+  "description": "Sync music and playlists to classic iPods (no iTunes needed), and install or update Rockbox. Shown in Devices when an iPod is plugged in.",
+  "version": "1.0.0",
+  "protocol": 2,
+  "kind": "builtin",
+  "icon": "lucide:music-2",
+  "capabilities": ["device"]
+}

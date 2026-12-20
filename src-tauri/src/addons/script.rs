@@ -112,7 +112,7 @@ pub fn install_zip(zip_path: &Path) -> Result<Manifest> {
 /// Features inside ryTunes that are packaged as addons you can remove and
 /// add back (the assistant runs the server Claude connects to, so its code
 /// stays in the app).
-pub const BUILTIN_FEATURES: &[&str] = &["assistant"];
+pub const BUILTIN_FEATURES: &[&str] = &["assistant", "innioasis", "ipod"];
 
 /// Installs an addon shipped with ryTunes from its files.
 pub fn install_files(files: &[(&str, &[u8])]) -> Result<Manifest> {

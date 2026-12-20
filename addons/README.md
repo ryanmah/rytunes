@@ -17,3 +17,13 @@ for the others). Every release on GitHub also has them attached.
   a manifest (`"kind": "builtin"`): installing it switches the assistant on.
 - **tidal**: streaming with a Tidal plan up to 24-bit/192 kHz, favourites,
   playlists, albums, artists and search; downloads as FLAC (can be turned off).
+- **innioasis** and **ipod**: device addons. Like the assistant they're built
+  into ryTunes and their zips hold only a manifest; they come installed, show
+  their panel in Devices when their player is plugged in, and can be switched
+  off or removed in Settings → Addons.
+  - innioasis: stock and community firmware for the Y1 and Y2 (Y2 Reborn among
+    them), installed from ryTunes with Innioasis Updater's headless installer.
+  - ipod: syncs music, playlists and podcasts into a click-wheel iPod's own
+    library (iTunesDB, written the way libgpod writes it, with the hash58
+    checksum Classics and nano 3G/4G need; FLAC and other formats the iPod
+    can't play become Apple Lossless), and installs or updates Rockbox.

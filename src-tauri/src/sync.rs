@@ -32,6 +32,9 @@ pub struct DeviceConfig {
     /// Copy downloaded, unplayed podcast episodes to Podcasts/<show>/ (played
     /// ones come off again on the next sync, like an iPod).
     pub podcasts: bool,
+    /// On an iPod: sync into its own music database (as iTunes did), not as
+    /// plain files (which only Rockbox plays).
+    pub ipod_database: bool,
     pub last_sync: i64,
 }
 
@@ -46,6 +49,7 @@ impl Default for DeviceConfig {
             delete_removed: true,
             write_playlists: true,
             podcasts: true,
+            ipod_database: true,
             last_sync: 0,
         }
     }

@@ -85,7 +85,7 @@
     addonBusy = true;
     try {
       const m = await api.addonInstallFile(path);
-      if (m.kind === 'builtin') { await api.addonSetEnabled(m.id, true); await loadMcp(); app.assistantOn = !!mcp?.enabled; }
+      if (m.kind === 'builtin') { await api.addonSetEnabled(m.id, true); if (m.id === 'assistant') { await loadMcp(); app.assistantOn = !!mcp?.enabled; } }
       await app.loadAddons();
       app.notify(`Installed ${m.name}`);
     }
@@ -321,7 +321,7 @@
         <div class="addon">
           <span class="aicon" class:claude={isAssistant}>{#if url}<img src={url} alt="" />{:else if Icon}<Icon size={18} />{/if}</span>
           <div class="ainfo">
-            <div class="label">{a.manifest.name} <span class="ver">{isAssistant ? 'MCP · built into ryTunes' : `v${a.manifest.version}`}</span></div>
+            <div class="label">{a.manifest.name} <span class="ver">{isAssistant ? 'MCP · built into ryTunes' : a.manifest.capabilities?.includes('device') ? 'Device addon · shows in Devices' : `v${a.manifest.version}`}</span></div>
             <div class="value oneline">{a.manifest.description}</div>
           </div>
         </div>

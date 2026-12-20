@@ -1,10 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { HardDrive, FolderOpen, RotateCw, Usb, X } from 'lucide-svelte';
+  import { HardDrive, FolderOpen, RotateCw, Usb, X, Music2 } from 'lucide-svelte';
   import { open } from '@tauri-apps/plugin-dialog';
-  import { api, fmtBytes, type DeviceConfig, type Drive, type SyncPlan } from '../lib/api';
+  import { api, fmtBytes, type DeviceConfig, type Drive, type SyncPlan, type Ipod } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import InnioasisPanel from './InnioasisPanel.svelte';
+  import IpodPanel from './IpodPanel.svelte';
 
   let drives = $state<Drive[]>([]);
   let saved = $state<DeviceConfig[]>([]);
@@ -14,6 +15,22 @@
   let planning = $state(false);
 
   $effect(() => { app.resetTint(); });
+  // Device addons (Settings → Addons) bring their own panels.
+  const addonOn = (id: string) => app.addons.some((a) => a.manifest.id === id && a.enabled);
+  const ipodOn = $derived(addonOn('ipod'));
+  const innioOn = $derived(addonOn('innioasis'));
+  let ipods = $state<Ipod[]>([]);
+  let ipodUnmounted = $state(false);
+  $effect(() => {
+    if (!ipodOn) { ipods = []; ipodUnmounted = false; return; }
+    const poll = () => api.ipodDetect().then((r) => { ipods = r.ipods; ipodUnmounted = r.unmounted; }).catch(() => {});
+    poll();
+    const t = setInterval(poll, 4000);
+    return () => clearInterval(t);
+  });
+  const ipodAt = (root: string) => ipods.find((i) => i.root === root);
+  const thisIpod = $derived(cfg ? ipodAt(cfg.root) : undefined);
+  const ipodLibrary = $derived(!!thisIpod && cfg!.ipodDatabase !== false && !thisIpod.unsupported);
   async function refresh() {
     [drives, saved] = await Promise.all([api.deviceDrives(), api.deviceList()]);
   }
@@ -24,7 +41,7 @@
   });
 
   const defaults = (root: string, name: string): DeviceConfig => ({
-    root, name, musicDir: 'Music', mode: 'all', playlists: [], deleteRemoved: true, writePlaylists: true, podcasts: true, lastSync: 0,
+    root, name, musicDir: 'Music', mode: 'all', playlists: [], deleteRemoved: true, writePlaylists: true, podcasts: true, ipodDatabase: true, lastSync: 0,
   });
   function select(root: string, name: string) {
     cfg = saved.find((d) => d.root === root) ?? defaults(root, name);
@@ -85,14 +102,14 @@
 <div class="page">
   <div class="overline">My collection</div>
   <h1>Devices</h1>
-  <p class="lead">Copy your music to a player or memory card plugged in over USB. On the Innioasis Y2, turn on USB storage on the player first. When an Innioasis player is plugged in, its firmware updates show up here too.</p>
+  <p class="lead">Copy your music to a player or memory card plugged in over USB.{innioOn ? ' On the Innioasis Y2, turn on USB storage on the player first.' : ''}{ipodOn || innioOn ? ` Device addons add more when their player is plugged in: ${[ipodOn && 'iPod sync and Rockbox', innioOn && 'Innioasis firmware'].filter(Boolean).join(', ')}.` : ''}</p>
 
   <div class="split">
     <aside>
       <div class="sec overline">Connected <button class="icon-btn" title="Look again" onclick={refresh}><RotateCw size={13} /></button></div>
       {#each drives as d (d.mount)}
         <button class="dev" class:sel={cfg?.root === d.mount} onclick={() => select(d.mount, d.name)}>
-          <span class="ico">{#if d.removable}<Usb size={18} />{:else}<HardDrive size={18} />{/if}</span>
+          <span class="ico">{#if ipodAt(d.mount)}<Music2 size={18} />{:else if d.removable}<Usb size={18} />{:else}<HardDrive size={18} />{/if}</span>
           <span class="text">
             <span class="n">{saved.find((s) => s.root === d.mount)?.name || d.name}</span>
             <span class="c">{fmtBytes(d.available)} free of {fmtBytes(d.total)}</span>
@@ -123,9 +140,15 @@
       {:else}
         <div class="row">
           <label class="field grow">Name<input bind:value={cfg.name} /></label>
-          <label class="field">Music folder on the device<input bind:value={cfg.musicDir} placeholder="(top of the device)" /></label>
+          {#if !ipodLibrary}<label class="field">Music folder on the device<input bind:value={cfg.musicDir} placeholder="(top of the device)" /></label>{/if}
         </div>
-        <div class="where">Syncs into <b>{cfg.root}{cfg.musicDir ? `/${cfg.musicDir}` : ''}</b>{connected(cfg.root) ? '' : ' (not connected)'} · last synced {when(cfg.lastSync)}</div>
+        {#if thisIpod && !thisIpod.unsupported}
+          <div class="ipodmode">
+            <label class="opt"><input type="radio" name="ipodmode" checked={cfg.ipodDatabase !== false} onchange={() => (cfg!.ipodDatabase = true)} /> Into the iPod's music library <span>(shows in Apple's iPod software, like iTunes)</span></label>
+            <label class="opt"><input type="radio" name="ipodmode" checked={cfg.ipodDatabase === false} onchange={() => (cfg!.ipodDatabase = false)} /> As plain files <span>(only {thisIpod.rockbox ? 'Rockbox' : 'Rockbox, once installed,'} can play these)</span></label>
+          </div>
+        {/if}
+        <div class="where">{#if ipodLibrary}Syncs into <b>{thisIpod!.model}</b>'s music library{:else}Syncs into <b>{cfg.root}{cfg.musicDir ? `/${cfg.musicDir}` : ''}</b>{/if}{connected(cfg.root) ? '' : ' (not connected)'} · last synced {when(cfg.lastSync)}</div>
 
         <h3>What to put on it</h3>
         <div class="choice">
@@ -145,9 +168,15 @@
         {/if}
 
         <h3>Options</h3>
-        <label class="opt"><input type="checkbox" bind:checked={cfg.writePlaylists} /> Copy playlists as .m3u8 files</label>
-        <label class="opt"><input type="checkbox" bind:checked={cfg.podcasts} /> Copy downloaded podcast episodes <span>(unplayed ones, into a Podcasts folder; played ones come off on the next sync)</span></label>
-        <label class="opt"><input type="checkbox" bind:checked={cfg.deleteRemoved} /> Remove music I no longer sync <span>(only files ryTunes copied; anything else on the device is left alone)</span></label>
+        {#if ipodLibrary}
+          <label class="opt"><input type="checkbox" bind:checked={cfg.writePlaylists} /> Add my playlists</label>
+          <label class="opt"><input type="checkbox" bind:checked={cfg.podcasts} /> Add downloaded podcast episodes <span>(unplayed ones, under Podcasts on the iPod; played ones come off on the next sync)</span></label>
+          <label class="opt"><input type="checkbox" bind:checked={cfg.deleteRemoved} /> Remove songs I no longer sync <span>(only songs ryTunes added; ones from iTunes or another app stay)</span></label>
+        {:else}
+          <label class="opt"><input type="checkbox" bind:checked={cfg.writePlaylists} /> Copy playlists as .m3u8 files</label>
+          <label class="opt"><input type="checkbox" bind:checked={cfg.podcasts} /> Copy downloaded podcast episodes <span>(unplayed ones, into a Podcasts folder; played ones come off on the next sync)</span></label>
+          <label class="opt"><input type="checkbox" bind:checked={cfg.deleteRemoved} /> Remove music I no longer sync <span>(only files ryTunes copied; anything else on the device is left alone)</span></label>
+        {/if}
 
         <div class="plan">
           {#if planError}<p class="err">{planError}</p>
@@ -186,7 +215,8 @@
     </section>
   </div>
 
-  <InnioasisPanel />
+  {#if ipodOn}<IpodPanel {ipods} unmounted={ipodUnmounted} onselect={select} />{/if}
+  {#if innioOn}<InnioasisPanel />{/if}
 </div>
 
 <style>
@@ -227,6 +257,7 @@
   .pl { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--bg-input); font-size: 13px; cursor: pointer; }
   .pn { flex: 1; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pc { font-size: 11px; color: var(--text-tertiary); }
+  .ipodmode { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 4px; }
   .opt { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 8px 0; }
   .opt span { color: var(--text-tertiary); font-size: 12px; }
   .plan { margin: 20px 0 16px; }

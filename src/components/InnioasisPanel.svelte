@@ -1,10 +1,11 @@
 <script lang="ts">
   import { link } from '../lib/links';
   import { untrack } from 'svelte';
-  import { Cpu, Download, ExternalLink, FolderOpen, LoaderCircle, RotateCw, TriangleAlert, ChevronDown } from 'lucide-svelte';
+  import { Cpu, Download, ExternalLink, FolderOpen, LoaderCircle, RotateCw, TriangleAlert, ChevronDown, Check, Wifi } from 'lucide-svelte';
+  import { ask } from '@tauri-apps/plugin-dialog';
   import { open } from '@tauri-apps/plugin-dialog';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
-  import { api, events, fmtBytes, type FirmwarePackage, type FirmwareRelease, type InnioasisDetected, type InnioasisSetup } from '../lib/api';
+  import { api, events, fmtBytes, type FirmwarePackage, type FirmwareRelease, type InnioasisDetected, type InnioasisSetup, type FlashEvent } from '../lib/api';
   import { app } from '../lib/app.svelte';
 
   let setup = $state<InnioasisSetup | null>(null);
@@ -37,7 +38,8 @@
     poll();
     const t = setInterval(poll, 3000);
     const un = events.innioasisProgress((p) => (progress[p.url] = { done: p.done, total: p.total }));
-    return () => { clearInterval(t); un.then((f) => f()); };
+    const un2 = events.innioasisFlash(onFlash);
+    return () => { clearInterval(t); un.then((f) => f()); un2.then((f) => f()); };
   });
 
   async function setModel(m: 'Y1' | 'Y2') {
@@ -85,6 +87,63 @@
     } catch (e) { app.notify(String(e)); }
     finally { delete busy[r.url]; }
   }
+  // Installing from ryTunes, with Innioasis Updater's own installer.
+  type Flash = { key: string; name: string; step: string; action: string; percent: number; log: string[]; writing: boolean; done?: boolean; error?: string; reborn: boolean };
+  let flash = $state<Flash | null>(null);
+  // Updater CE's installer reports its steps as codes.
+  const steps: Record<string, string> = {
+    EXTRACTING: 'Unpacking and checking the package',
+    PLEASE_WAIT: 'Starting the installer',
+    WAITING: 'Waiting for the player: switch it off, then plug it in',
+    DETECT: 'Player found',
+    DOWNLOAD_DA: 'Connecting to the player',
+    DOWNLOAD_BL: 'Preparing the player',
+    WRITE: 'Writing the firmware',
+    DONE: 'Finishing',
+  };
+  const touching = new Set(['DETECT', 'DOWNLOAD_DA', 'DOWNLOAD_BL', 'WRITE', 'DONE']);
+  function onFlash(e: FlashEvent) {
+    if (!flash || flash.done || flash.error) return;
+    if (e.kind === 'progress') flash.percent = e.percent;
+    else if (e.kind === 'step') { flash.step = steps[e.text] ?? e.text; flash.action = ''; if (touching.has(e.text)) flash.writing = true; }
+    else if (e.kind === 'action') flash.action = e.text;
+    else flash.log = [...flash.log.slice(-5), e.text];
+  }
+  async function installHere(p: FirmwarePackage, r: FirmwareRelease) {
+    const reborn = /schulzcode\/y2linux/i.test(p.repo);
+    const erase = p.wipesData ? ' It erases the music and settings on the player.' : reborn ? " It replaces the player's software and settings; music on the player is kept, but copying it to a computer first is wise." : '';
+    const label = r.name && r.name !== r.tag ? r.name : r.tag;
+    if (!(await ask(`Install ${p.name} (${label}) on your ${model}?${erase}\n\nSwitch the player off now. Once the install says it's waiting, plug it in with its USB cable and leave it until it's done.`, { title: `Install ${p.name}`, kind: 'warning', okLabel: 'Install' }))) return;
+    const path = await get(p, r);
+    if (!path) return;
+    flash = { key: r.url, name: p.name, step: 'Getting ready', action: '', percent: 0, log: [], writing: false, reborn };
+    try {
+      await api.innioasisFlash(path, model);
+      flash.done = true;
+      flash.percent = 100;
+    } catch (e) { flash.error = String(e); }
+  }
+  async function stopFlash() {
+    if (flash?.writing && !(await ask('The player is being written to. Stopping now can leave it unable to start until you install firmware again. Stop anyway?', { title: 'Stop installing', kind: 'warning', okLabel: 'Stop' }))) return;
+    await api.innioasisFlashCancel();
+  }
+  // Y2 Reborn's Wi-Fi and Bluetooth come from the stock package's system.img.
+  let radio = $state<{ busy: boolean; path?: string; targets: string[]; copied?: string; error?: string } | null>(null);
+  async function getRadio() {
+    radio = { busy: true, targets: [] };
+    try {
+      const r = await api.innioasisRebornRadio();
+      radio = { busy: false, path: r.path, targets: r.targets };
+    } catch (e) { radio = { busy: false, targets: [], error: String(e) }; }
+  }
+  async function copyRadio(target: string) {
+    if (!radio?.path) return;
+    radio.busy = true;
+    try { await api.innioasisCopyRadio(radio.path, target); radio.copied = target; }
+    catch (e) { app.notify(String(e)); }
+    finally { radio.busy = false; }
+  }
+
   async function openUpdater() {
     try { await api.innioasisInstall('', model, '', ''); } catch (e) { app.notify(String(e)); }
   }
@@ -133,10 +192,18 @@
             {#each p.releases as v, i (v.tag)}<option value={v.tag}>{v.tag}{i === 0 ? ' (latest)' : ''}{v.prerelease ? ' · beta' : ''}</option>{/each}
           </select>
         {/if}
-        <button class="pill small selected" disabled={!!b} onclick={() => install(p, r)}>
-          {#if b}<LoaderCircle size={12} class="spin" />{:else}<Download size={12} />{/if}
-          {b === 'download' ? 'Downloading…' : b === 'install' ? 'Opening…' : setup?.updater ? 'Install' : 'Download'}
-        </button>
+        {#if p.direct && setup?.updater}
+          <button class="pill small selected" disabled={!!b || !!(flash && !flash.done && !flash.error)} onclick={() => installHere(p, r)}>
+            {#if b === 'download'}<LoaderCircle size={12} class="spin" />{:else}<Download size={12} />{/if}
+            {b === 'download' ? 'Downloading…' : 'Install'}
+          </button>
+          <button class="pill small" disabled={!!b} title="Install with Innioasis Updater's own steps instead" onclick={() => install(p, r)}>{b === 'install' ? 'Opening…' : 'In Innioasis Updater'}</button>
+        {:else}
+          <button class="pill small selected" disabled={!!b} onclick={() => install(p, r)}>
+            {#if b}<LoaderCircle size={12} class="spin" />{:else}<Download size={12} />{/if}
+            {b === 'download' ? 'Downloading…' : b === 'install' ? 'Opening…' : setup?.updater ? 'Install' : 'Download'}
+          </button>
+        {/if}
         {#if files[r.url]}<button class="pill small" onclick={() => revealItemInDir(files[r.url])}><FolderOpen size={12} /> Show file</button>{/if}
         {#if r.notes}
           <button class="pill small ghost" onclick={() => (openNotes[p.repo + r.tag] = !openNotes[p.repo + r.tag])}>What's new <ChevronDown size={12} /></button>
@@ -146,6 +213,48 @@
       {#if b === 'download'}
         <div class="bar"><span style:width="{pr?.total ? Math.round((pr.done / pr.total) * 100) : 0}%"></span></div>
         <div class="pline">{pr ? `${fmtBytes(pr.done)} of ${fmtBytes(pr.total || r.size)}` : 'Starting…'}</div>
+      {/if}
+      {#if flash && flash.key === r.url}
+        <div class="flash" class:ok={flash.done} class:bad={!!flash.error}>
+          {#if flash.done}
+            <div class="fl-title"><Check size={14} /> {flash.name} is on your {model}. Unplug it and press Power.</div>
+          {:else if flash.error}
+            <div class="fl-title"><TriangleAlert size={14} /> Couldn't install: {flash.error}</div>
+            <div class="fl-sub">You can try again, or use “In Innioasis Updater” for its guided steps.</div>
+          {:else}
+            <div class="fl-title"><LoaderCircle size={14} class="spin" /> {flash.writing ? `Installing ${flash.name}: don't unplug the player` : flash.step}</div>
+            <div class="bar"><span style:width="{flash.percent}%"></span></div>
+            <div class="fl-sub">{flash.writing ? `${flash.step}${flash.action ? ` · ${flash.action}` : ''} · ${Math.round(flash.percent)}%` : flash.action}</div>
+            <button class="pill small ghost" onclick={stopFlash}>Stop</button>
+          {/if}
+          {#if flash.log.length && !flash.done}<pre class="notes small">{flash.log.join('\n')}</pre>{/if}
+        </div>
+        {#if flash.done && flash.reborn}
+          <div class="flash radio">
+            <div class="fl-title"><Wifi size={14} /> Wi-Fi and Bluetooth</div>
+            <div class="fl-sub">Reborn plays music straight away. For Wi-Fi and Bluetooth it needs system.img from the stock Y2 firmware 3.2.0-fm, copied once into the player's <b>Firmware</b> folder (restart the player once first, then plug it in).</div>
+            {#if !radio}
+              <button class="pill small selected" onclick={getRadio}><Download size={12} /> Get system.img</button>
+            {:else if radio.busy && !radio.path}
+              {@const pr = progress['https://github.com/y1-community/y1-stock-rom/releases/download/3.2.0-fm/rom_y2.zip']}
+              <div class="bar"><span style:width="{pr?.total ? Math.round((pr.done / pr.total) * 100) : 0}%"></span></div>
+              <div class="fl-sub">{pr ? `Downloading the stock firmware: ${fmtBytes(pr.done)} of ${fmtBytes(pr.total)}` : 'Starting…'}</div>
+            {:else if radio.error}
+              <div class="fl-sub err">{radio.error} <button class="link" onclick={getRadio}>Try again</button></div>
+            {:else if radio.path}
+              {#if radio.copied}
+                <div class="fl-sub"><Check size={12} /> Copied to {radio.copied}. The player sets up Wi-Fi and Bluetooth in a few seconds.</div>
+              {:else}
+                <div class="actions">
+                  {#each radio.targets as t (t)}<button class="pill small selected" disabled={radio.busy} onclick={() => copyRadio(t)}>Copy to {t}</button>{/each}
+                  <button class="pill small" onclick={() => revealItemInDir(radio!.path!)}><FolderOpen size={12} /> Show system.img</button>
+                  <button class="pill small ghost" onclick={getRadio}>Look for the player again</button>
+                </div>
+                {#if !radio.targets.length}<div class="fl-sub">The player shows up over MTP, which ryTunes can't write to: drag system.img into its Firmware folder (Internal Storage → Firmware, or Firmware on the SD card).</div>{/if}
+              {/if}
+            {/if}
+          </div>
+        {/if}
       {/if}
       {#if openNotes[p.repo + r.tag]}<pre class="notes">{r.notes}</pre>{/if}
     {:else if !p.error}
@@ -177,11 +286,11 @@
 
   {#if setup}
     {#if setup.updater}
-      <p class="updater">Installs with Innioasis Updater · <span class="path">{setup.updater}</span> <button class="link" onclick={locateUpdater}>Change</button></p>
+      <p class="updater">Installs here using Innioasis Updater's installer · <span class="path">{setup.updater}</span> <button class="link" onclick={locateUpdater}>Change</button></p>
     {:else}
       <div class="need">
         <TriangleAlert size={15} />
-        <span>ryTunes finds and downloads firmware; <b>Innioasis Updater</b> puts it on the player (it has the MediaTek flashing tools and drivers). Get it once, then installs here open it for you.</span>
+        <span>ryTunes finds and downloads firmware; installing uses <b>Innioasis Updater</b>'s installer (it has the MediaTek flashing tools and drivers). Get it once; after that, installs run right here.</span>
         <button class="pill small selected" use:link={setup!.updaterPage}><ExternalLink size={12} /> Get Innioasis Updater</button>
         <button class="pill small" onclick={locateUpdater}>Locate…</button>
       </div>
@@ -252,5 +361,14 @@
   .notes { white-space: pre-wrap; font: inherit; font-size: 12px; color: var(--text-secondary); background: rgba(0, 0, 0, 0.25); border-radius: 8px; padding: 10px; margin: 10px 0 0; max-height: 220px; overflow: auto; }
   .err { color: var(--accent-badge-text); font-size: 13px; }
   .sub.err { font-size: 12px; }
+  .flash { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(0, 0, 0, 0.25); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+  .flash .bar { width: 100%; margin-top: 2px; }
+  .flash.ok .fl-title { color: #3ddc84; }
+  .flash.bad .fl-title { color: var(--accent-badge-text); }
+  .flash.radio { background: rgba(255, 255, 255, 0.04); }
+  .fl-title { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .fl-sub { font-size: 12px; color: var(--text-secondary); line-height: 1.45; }
+  .fl-sub.err { color: var(--accent-badge-text); }
+  .notes.small { max-height: 90px; margin: 0; width: 100%; box-sizing: border-box; }
   .muted { color: var(--text-secondary); font-size: 13px; display: flex; align-items: center; gap: 6px; margin-top: 14px; }
 </style>

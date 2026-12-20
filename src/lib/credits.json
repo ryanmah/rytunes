@@ -13,6 +13,12 @@
 "url": "https://github.com/BurntSushi/aho-corasick"
 },
 {
+"name": "alac-encoder",
+"version": "0.3.0",
+"license": "Apache-2.0 OR MIT",
+"url": "https://github.com/LinusU/rust-alac-encoder"
+},
+{
 "name": "alloc-no-stdlib",
 "version": "3.0.0",
 "license": "BSD-3-Clause",
@@ -877,6 +883,12 @@
 "url": "https://github.com/fizyk20/generic-array.git"
 },
 {
+"name": "gethostname",
+"version": "1.1.0",
+"license": "Apache-2.0",
+"url": "https://codeberg.org/swsnr/gethostname.rs.git"
+},
+{
 "name": "getrandom",
 "version": "0.2.17",
 "license": "MIT OR Apache-2.0",
@@ -929,6 +941,12 @@
 "version": "0.3.4",
 "license": "MIT OR Apache-2.0",
 "url": "https://github.com/rust-lang/glob"
+},
+{
+"name": "global-hotkey",
+"version": "0.8.0",
+"license": "Apache-2.0 OR MIT",
+"url": "https://github.com/tauri-apps/global-hotkey"
 },
 {
 "name": "gobject-sys",
@@ -1265,6 +1283,12 @@
 "version": "0.8.2",
 "license": "MIT OR Apache-2.0",
 "url": "https://github.com/chanced/jsonptr"
+},
+{
+"name": "keyboard-types",
+"version": "0.7.0",
+"license": "MIT OR Apache-2.0",
+"url": "https://github.com/pyfisch/keyboard-types"
 },
 {
 "name": "keyboard-types",
@@ -2401,6 +2425,12 @@
 "url": "https://github.com/tauri-apps/plugins-workspace"
 },
 {
+"name": "tauri-plugin-global-shortcut",
+"version": "2.4.1",
+"license": "Apache-2.0 OR MIT",
+"url": "https://github.com/tauri-apps/plugins-workspace"
+},
+{
 "name": "tauri-plugin-opener",
 "version": "2.7.3",
 "license": "Apache-2.0 OR MIT",
@@ -2924,6 +2954,12 @@
 },
 {
 "name": "windows-sys",
+"version": "0.59.0",
+"license": "MIT OR Apache-2.0",
+"url": "https://github.com/microsoft/windows-rs"
+},
+{
+"name": "windows-sys",
 "version": "0.61.2",
 "license": "MIT OR Apache-2.0",
 "url": "https://github.com/microsoft/windows-rs"
@@ -3077,6 +3113,24 @@
 "version": "2.21.0",
 "license": "MIT",
 "url": "https://github.com/AltF02/x11-rs.git"
+},
+{
+"name": "x11rb",
+"version": "0.13.2",
+"license": "MIT OR Apache-2.0",
+"url": "https://github.com/psychon/x11rb"
+},
+{
+"name": "x11rb-protocol",
+"version": "0.13.2",
+"license": "MIT OR Apache-2.0",
+"url": "https://github.com/psychon/x11rb"
+},
+{
+"name": "xkeysym",
+"version": "0.2.1",
+"license": "MIT OR Apache-2.0 OR Zlib",
+"url": "https://github.com/notgull/xkeysym"
 },
 {
 "name": "yoke",

@@ -1,0 +1,10 @@
+{
+  "id": "innioasis",
+  "name": "Innioasis",
+  "description": "Firmware for Innioasis Y1 and Y2 players: stock updates and community firmware such as Y2 Reborn, shown in Devices when a player is plugged in.",
+  "version": "1.0.0",
+  "protocol": 2,
+  "kind": "builtin",
+  "icon": "lucide:cpu",
+  "capabilities": ["device"]
+}

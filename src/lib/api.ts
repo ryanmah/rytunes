@@ -105,7 +105,7 @@ export interface PodcastResult { title: string; author: string; image: string; f
 export interface Drive { name: string; mount: string; total: number; available: number; removable: boolean }
 export interface DeviceConfig {
   root: string; name: string; musicDir: string; mode: 'all' | 'playlists'; playlists: number[];
-  deleteRemoved: boolean; writePlaylists: boolean; podcasts: boolean; lastSync: number;
+  deleteRemoved: boolean; writePlaylists: boolean; podcasts: boolean; ipodDatabase: boolean; lastSync: number;
 }
 export interface SyncPlan { tracks: number; bytesTotal: number; toCopy: number; bytesToCopy: number; toRemove: number; bytesToRemove: number; free: number | null; playlists: number; episodes: number }
 export interface SyncProgress { done: number; total: number; bytesDone: number; bytesTotal: number; current: string }
@@ -262,6 +262,13 @@ export const api = {
   innioasisCatalogue: (model: string, refresh = false) => invoke<FirmwarePackage[]>('innioasis_catalogue', { model, refresh }),
   innioasisDownload: (r: FirmwareRelease, packageName: string) => invoke<string>('innioasis_download', { url: r.url, package: packageName, tag: r.tag, asset: r.asset, size: r.size }),
   innioasisInstall: (path: string, model: string, packageName: string, tag: string) => invoke<void>('innioasis_install', { path, model, package: packageName, tag }),
+  innioasisFlash: (path: string, model: string) => invoke<void>('innioasis_flash', { path, model, keepData: false }),
+  innioasisFlashCancel: () => invoke<void>('innioasis_flash_cancel'),
+  innioasisRebornRadio: () => invoke<{ path: string; targets: string[] }>('innioasis_reborn_radio'),
+  innioasisCopyRadio: (path: string, target: string) => invoke<void>('innioasis_copy_radio', { path, target }),
+  ipodDetect: () => invoke<{ ipods: Ipod[]; unmounted: boolean }>('ipod_detect'),
+  ipodRockboxBuilds: (target: string) => invoke<RockboxBuild[]>('ipod_rockbox_builds', { target }),
+  ipodInstallRockbox: (root: string, build: RockboxBuild) => invoke<void>('ipod_install_rockbox', { root, build }),
   playerState: () => invoke<PlayerState>('player_state'),
   togglePause: () => invoke<void>('toggle_pause'),
   miniPlayer: (open: boolean) => invoke<void>('mini_player', { open }),
@@ -286,6 +293,8 @@ export const events = {
   assistant: (f: (e: AssistantEvent) => void) => listen<AssistantEvent>('assistant-event', (e) => f(e.payload)),
   cleanupProposals: (f: () => void) => listen('cleanup-proposals', () => f()),
   innioasisProgress: (f: (p: { url: string; done: number; total: number }) => void) => listen<{ url: string; done: number; total: number }>('innioasis-progress', (e) => f(e.payload)),
+  innioasisFlash: (f: (e: FlashEvent) => void) => listen<FlashEvent>('innioasis-flash', (e) => f(e.payload)),
+  ipodProgress: (f: (p: { done: number; total: number }) => void) => listen<{ done: number; total: number }>('ipod-progress', (e) => f(e.payload)),
   coverChanged: (f: (albumId: string) => void) => listen<string>('cover-changed', (e) => f(e.payload)),
   importProgress: (f: (p: { done: number; total: number; current: string | null }) => void) => listen<{ done: number; total: number; current: string | null }>('import-progress', (e) => f(e.payload)),
   importDone: (f: (r: ImportReport) => void) => listen<ImportReport>('import-done', (e) => f(e.payload)),
@@ -345,8 +354,14 @@ export interface InnioasisSetup {
 export interface FirmwareRelease { tag: string; name: string; published: string; prerelease: boolean; notes: string; url: string; size: number; asset: string }
 export interface FirmwarePackage {
   name: string; repo: string; official: boolean; homepage: string; icon: string; description: string;
-  installFirst: string | null; installFirstWhen: string[]; postInstall: string | null; wipesData: boolean;
+  installFirst: string | null; installFirstWhen: string[]; postInstall: string | null; wipesData: boolean; direct: boolean;
   releases: FirmwareRelease[]; error: string | null;
 }
 
+export type FlashEvent = { kind: 'step' | 'action' | 'log'; text: string } | { kind: 'progress'; percent: number };
+export interface Ipod {
+  root: string; name: string; model: string; generation: string; modelNumber: string; serial: string; firmware: string;
+  total: number; available: number; songs: number; rockbox: { version: string; target: string } | null; rockboxTarget: string | null; unsupported: string | null;
+}
+export interface RockboxBuild { channel: 'release' | 'daily'; version: string; url: string }
 export interface ShortcutStatus { mediaKeys: boolean; global: boolean; unavailable: string[] }
