@@ -227,18 +227,56 @@ function guard(fn) {
 
 // ---- Pages -----------------------------------------------------------------
 
+// Qobuz's Discover lists (album/getFeatured types), in the web player's order.
+const DISCOVER = [
+  ["new-releases-full", "New releases"],
+  ["playlists", "Qobuz playlists"],
+  ["album-of-the-week", "Album of the week"],
+  ["qobuzissims", "Qobuzissime"],
+  ["press-awards", "Awards"],
+  ["ideal-discography", "Ideal discography"],
+  ["most-streamed", "Most streamed"],
+];
+const discoverTitle = (type) => (DISCOVER.find((d) => d[0] === type) || [type, "Discover"])[1];
+
+// One Discover list: albums, or Qobuz's own playlists.
+function featured(type, limit, offset) {
+  if (type === "playlists") {
+    const r = call("playlist/getFeatured", { type: "editor-picks", limit, offset });
+    return { list: r.playlists, items: ((r.playlists && r.playlists.items) || []).map(playlistCard) };
+  }
+  const r = call("album/getFeatured", { type, limit, offset });
+  return { list: r.albums, items: ((r.albums && r.albums.items) || []).map((a) => albumCard(a)) };
+}
+
+// The home page is Qobuz's Discover; the account's own music is one click away.
 function home() {
   return guard(() => {
-    const pl = call("playlist/getUserPlaylists", { limit: 50 });
-    const fa = call("favorite/getUserFavorites", { type: "albums", limit: 50 });
-    let bought = { albums: { items: [] } };
-    try { bought = call("purchase/getUserPurchases", { limit: 50 }); } catch (e) {}
-    const sections = [{ title: "", layout: "rows", items: [{ id: "favtracks", title: "Favourite songs", subtitle: "Your favourite songs on Qobuz", browse: "favtracks" }] }];
-    if (pl.playlists && pl.playlists.items.length) sections.push({ title: "Your playlists", layout: "cards", items: pl.playlists.items.map(playlistCard) });
-    if (fa.albums && fa.albums.items.length) sections.push({ title: "Favourite albums", layout: "cards", items: fa.albums.items.map((a) => albumCard(a)), more: moreOf(fa.albums, "favalbums", "", 0, 50), moreLabel: "See all" });
-    if (bought.albums && bought.albums.items.length) sections.push({ title: "Purchases", layout: "cards", items: bought.albums.items.map((a) => albumCard(a, true)) });
+    const sections = [{ title: "", layout: "rows", items: [{ id: "library", title: "Your library", subtitle: "Favourite songs and albums, your playlists and purchases", browse: "library" }] }];
+    for (const [type, title] of DISCOVER) {
+      try {
+        const f = featured(type, 6, 0);
+        if (f.items.length) sections.push({ title, layout: "cards", items: f.items, more: moreOf(f.list, "featured", type, 0, 6), moreLabel: "See all" });
+      } catch (e) {
+        host.log(`Qobuz Discover: ${type} failed: ${e.message}`);
+      }
+    }
+    // If Qobuz's Discover lists can't be had, the library is the next best home.
+    if (sections.length === 1) return libraryPage();
     return { title: "Qobuz", subtitle: status().text, sections };
   });
+}
+
+function libraryPage() {
+  const pl = call("playlist/getUserPlaylists", { limit: 50 });
+  const fa = call("favorite/getUserFavorites", { type: "albums", limit: 50 });
+  let bought = { albums: { items: [] } };
+  try { bought = call("purchase/getUserPurchases", { limit: 50 }); } catch (e) {}
+  const sections = [{ title: "", layout: "rows", items: [{ id: "favtracks", title: "Favourite songs", subtitle: "Your favourite songs on Qobuz", browse: "favtracks" }] }];
+  if (pl.playlists && pl.playlists.items.length) sections.push({ title: "Your playlists", layout: "cards", items: pl.playlists.items.map(playlistCard) });
+  if (fa.albums && fa.albums.items.length) sections.push({ title: "Favourite albums", layout: "cards", items: fa.albums.items.map((a) => albumCard(a)), more: moreOf(fa.albums, "favalbums", "", 0, 50), moreLabel: "See all" });
+  if (bought.albums && bought.albums.items.length) sections.push({ title: "Purchases", layout: "cards", items: bought.albums.items.map((a) => albumCard(a, true)) });
+  return { title: "Your library", subtitle: status().text, sections };
 }
 
 // Ids of the albums the account bought (checked every 10 minutes), so an
@@ -273,6 +311,11 @@ function browse(id) {
     const { kind, key, offset } = parse(id);
     if (kind === "album") return albumPage(key, false);
     if (kind === "bought") return albumPage(key, true);
+    if (kind === "library") return libraryPage();
+    if (kind === "featured") {
+      const f = featured(key, 50, offset);
+      return { title: discoverTitle(key), sections: [{ title: "", layout: "cards", items: f.items, more: moreOf(f.list, "featured", key, offset, 50), moreLabel: "Load more" }] };
+    }
     if (kind === "favtracks") {
       const r = call("favorite/getUserFavorites", { type: "tracks", limit: 100, offset });
       return { title: "Favourite songs", downloadable: streamDownloads(), sections: [{ title: "", layout: "rows", items: r.tracks.items.map((t) => trackItem(t)), more: moreOf(r.tracks, "favtracks", "", offset, 100), moreLabel: "Load more" }] };

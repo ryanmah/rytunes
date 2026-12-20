@@ -1,8 +1,8 @@
 {
   "id": "qobuz",
   "name": "Qobuz",
-  "description": "Stream Qobuz in hi-res with your subscription: search, favourites, playlists and purchases, and download albums and songs into your library as FLAC.",
-  "version": "1.4.0",
+  "description": "Stream Qobuz in hi-res with your subscription: Discover, search, favourites, playlists and purchases, and download albums and songs into your library as FLAC.",
+  "version": "1.5.0",
   "protocol": 2,
   "icon": "lucide:disc",
   "searchHint": "Search Qobuz",
