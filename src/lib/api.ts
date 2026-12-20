@@ -81,7 +81,7 @@ export interface AddonMeta { artist: string; album: string; albumArtist: string;
 export interface AddonInfo { manifest: AddonManifest; enabled: boolean; manifestUrl: string }
 export interface AddonItem { id: string; title: string; subtitle: string; description: string; image: string; date: string; duration: number; tags: string[]; live: boolean; play: { url: string; via: string } | null; browse: string | null; meta?: AddonMeta | null; download?: boolean; albumBrowse?: string | null; artistBrowse?: string | null; link?: string | null }
 export interface AddonSection { title: string; layout: 'live' | 'cards' | 'rows'; items: AddonItem[]; more: string | null; moreLabel: string | null }
-export interface AddonPage { title: string; subtitle: string; description: string; image: string; sections: AddonSection[]; downloadable?: boolean }
+export interface AddonPage { title: string; subtitle: string; description: string; image: string; sections: AddonSection[]; downloadable?: boolean; subtitleLinks?: { text: string; browse: string }[] }
 export interface Station { uuid: string; name: string; url: string; favicon: string; homepage: string; tags: string[]; country: string; countryCode: string; codec: string; bitrate: number; votes: number; clicks: number }
 export interface RadioHome { presets: Station[]; recent: Station[] }
 export interface RadioDiscover { tags: string[]; forYou: Station[]; local: Station[]; world: Station[] }

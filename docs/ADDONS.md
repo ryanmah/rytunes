@@ -171,3 +171,8 @@ Throwing an `Error` shows its message to the user.
 | `download` | `true` shows **Download to library**. Matched songs download through YouTube Music with the item's tags; others through `resolve(id, "download")`. |
 
 A Page with `"downloadable": true` gets a **Download** button for all its songs.
+
+Names in subtitles can open pages. In an item's subtitle (parts separated by
+` · `), the part equal to `meta.artist` opens `artistBrowse` and the part equal
+to `meta.album` opens `albumBrowse`. A Page's subtitle uses
+`"subtitleLinks": [{ "text": "Massive Attack", "browse": "artist:7" }]`.

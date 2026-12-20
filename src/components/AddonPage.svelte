@@ -6,6 +6,7 @@
   import { addonIcon, addonIconUrl } from '../lib/addonIcons';
   import Cover from './Cover.svelte';
   import AddonSections from './AddonSections.svelte';
+  import AddonSubtitle from './AddonSubtitle.svelte';
   import { upgradeAlbum } from '../lib/menus';
 
   let { id, browse = '', q = '' }: { id: string; browse?: string; q?: string } = $props();
@@ -93,7 +94,7 @@
         <div class="hinfo">
           <div class="overline">{addon.manifest.name}</div>
           <h1>{page.title}</h1>
-          {#if page.subtitle}<div class="sub">{page.subtitle}</div>{/if}
+          {#if page.subtitle}<div class="sub"><AddonSubtitle addon={addon.manifest.id} text={page.subtitle} links={page.subtitleLinks ?? []} /></div>{/if}
           {#if page.description}<p class="desc">{page.description}</p>{/if}
           {#if songs.length}
             <div class="acts">

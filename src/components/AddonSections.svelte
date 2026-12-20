@@ -3,6 +3,7 @@
   import { api, type AddonInfo, type AddonItem, type AddonSection } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import Cover from './Cover.svelte';
+  import AddonSubtitle from './AddonSubtitle.svelte';
   import { linkItems } from '../lib/links';
   import type { MenuItem } from '../lib/app.svelte';
 
@@ -26,6 +27,8 @@
     const start = it.live ? 0 : i;
     api.addonPlay(addon.manifest.id, addon.manifest.name, items, start, context || sec.title || addon.manifest.name).catch((e) => app.notify(String(e)));
   }
+  // A row's details after its subtitle: date, length, tags.
+  const rest = (it: AddonItem) => [day(it.date), dur(it.duration), it.tags.slice(0, 3).join(', ')].filter(Boolean).join(' · ');
   function open(it: AddonItem) {
     if (it.browse) app.navigate({ page: 'addon', id: addon.manifest.id, browse: it.browse });
   }
@@ -117,7 +120,7 @@
               {#if it.live}<span class="tag-live">LIVE</span>{/if}
             </div>
             <div class="t" class:accent={cur}>{it.title}</div>
-            <div class="m">{it.subtitle || day(it.date)}</div>
+            <div class="m">{#if it.subtitle}<AddonSubtitle addon={addon.manifest.id} text={it.subtitle} item={it} />{:else}{day(it.date)}{/if}</div>
           </div>
         {/each}
       </div>
@@ -134,7 +137,7 @@
               {#if it.browse}<button class="rt link" onclick={() => open(it)}>{#if cur && app.player.playing}<AudioLines size={13} color="var(--accent)" /> {/if}{it.title}</button>
               {:else if it.play}<button class="rt link" title="Play" onclick={(e) => { e.stopPropagation(); play(sec, i); }} ondblclick={(e) => e.stopPropagation()}>{#if cur && app.player.playing}<AudioLines size={13} color="var(--accent)" /> {/if}{it.title}</button>
               {:else}<div class="rt">{it.title}</div>{/if}
-              <div class="rm">{[it.subtitle, day(it.date), dur(it.duration), it.tags.slice(0, 3).join(', ')].filter(Boolean).join(' · ')}{#if !it.play && !it.browse} · no audio{/if}</div>
+              <div class="rm"><AddonSubtitle addon={addon.manifest.id} text={it.subtitle} item={it} />{#if it.subtitle && rest(it)}{' · '}{/if}{rest(it)}{#if !it.play && !it.browse} · no audio{/if}</div>
               {#if it.description}<div class="rd">{it.description}</div>{/if}
             </div>
           </div>

@@ -205,7 +205,16 @@ function trackItem(t, album, bought) {
   };
 }
 
-const albumCard = (a, bought) => ({ id: String(a.id), title: a.version ? `${a.title} (${a.version})` : a.title, subtitle: [a.artist && a.artist.name, year(a), hires(a)].filter(Boolean).join(" · "), image: cover(a), browse: `${bought ? "bought" : "album"}:${a.id}` });
+const albumCard = (a, bought) => ({
+  id: String(a.id),
+  title: a.version ? `${a.title} (${a.version})` : a.title,
+  subtitle: [a.artist && a.artist.name, year(a), hires(a)].filter(Boolean).join(" · "),
+  image: cover(a),
+  browse: `${bought ? "bought" : "album"}:${a.id}`,
+  // The artist's name in the subtitle opens their page.
+  artistBrowse: a.artist && a.artist.id ? `artist:${a.artist.id}` : null,
+  meta: a.artist ? { artist: a.artist.name, album: a.title, albumArtist: a.artist.name } : null,
+});
 const playlistCard = (p) => ({ id: String(p.id), title: p.name, subtitle: [p.owner && p.owner.name, p.tracks_count ? `${p.tracks_count} songs` : ""].filter(Boolean).join(" · "), image: (p.images300 && p.images300[0]) || (p.images && p.images[0]) || p.image_rectangle_mini && p.image_rectangle_mini[0] || "", browse: `playlist:${p.id}` });
 const artistCard = (a) => ({ id: String(a.id), title: a.name, subtitle: a.albums_count ? `${a.albums_count} albums` : "Artist", image: (a.image && (a.image.large || a.image.medium)) || "", browse: `artist:${a.id}` });
 
@@ -296,6 +305,7 @@ function albumPage(key, bought) {
   return {
     title: a.version ? `${a.title} (${a.version})` : a.title,
     subtitle: [a.artist && a.artist.name, year(a), hires(a), `${a.tracks_count} songs`].filter(Boolean).join(" · "),
+    subtitleLinks: a.artist && a.artist.id ? [{ text: a.artist.name, browse: `artist:${a.artist.id}` }] : [],
     description: (a.description || "").replace(/<[^>]+>/g, "").slice(0, 600),
     image: cover(a),
     downloadable: bought || streamDownloads(),

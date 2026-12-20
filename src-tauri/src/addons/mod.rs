@@ -90,6 +90,15 @@ pub struct Page {
     pub sections: Vec<Section>,
     /// Shows a Download button that downloads every playable song on the page.
     pub downloadable: bool,
+    /// Parts of the subtitle that open other pages (an album page's artist).
+    pub subtitle_links: Vec<SubtitleLink>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SubtitleLink {
+    pub text: String,
+    pub browse: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
