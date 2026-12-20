@@ -2,7 +2,7 @@
   import { RotateCw, Download } from 'lucide-svelte';
   import { api, joinArtists, type YtAlbum } from '../lib/api';
   import { app } from '../lib/app.svelte';
-  import { downloadAlbum, ytAlbumMenu } from '../lib/menus';
+  import { downloadAlbum, ytAlbumMenu, artistMenu } from '../lib/menus';
   import Cover from './Cover.svelte';
   import YtSongTable from './YtSongTable.svelte';
   import DownloadsPanel from './DownloadsPanel.svelte';
@@ -93,7 +93,7 @@
           {#if !results.artists.length}<p class="muted">No artists found.</p>{/if}
           <div class="grid">
             {#each results.artists as a (a.browseId)}
-              <button class="card artist" onclick={() => app.navigate({ page: 'ytArtist', id: a.browseId })}>
+              <button class="card artist" onclick={() => app.navigate({ page: 'ytArtist', id: a.browseId })} oncontextmenu={(e) => app.openMenu(e, artistMenu(a.name, 'yt', () => app.navigate({ page: 'ytArtist', id: a.browseId })))}>
                 <Cover url={a.thumbnail} radius={999} />
                 <div class="t">{a.name}</div>
                 <div class="m">Artist</div>

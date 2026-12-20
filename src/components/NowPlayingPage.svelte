@@ -70,7 +70,7 @@
       <h1>{t.title}</h1>
       <div class="sub">
         {#if t.id < 0}
-          <span>{t.artist}</span>
+          {#if t.artistLink}<button onclick={() => app.navigate(app.linkRoute(t.artistLink!))}>{t.artist}</button>{:else}<span>{t.artist}</span>{/if}
           {#if t.album}<span class="dot">·</span>
             {#if t.albumId.startsWith('yt:')}<button class="album" onclick={() => app.navigate({ page: 'ytAlbum', id: t.albumId.slice(3) })}>{t.album}</button>
             {:else if t.albumId.startsWith('pod:')}<button class="album" onclick={() => app.navigate({ page: 'podcast', id: Number(t.albumId.slice(4)) })}>{t.album}</button>

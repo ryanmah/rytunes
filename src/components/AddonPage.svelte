@@ -120,7 +120,7 @@
     {:else if !page}
       <p class="muted">Loading {addon.manifest.name}…</p>
     {:else}
-      <AddonSections {addon} bind:sections={page.sections} context={browse ? page.title : ''} />
+      <AddonSections {addon} bind:sections={page.sections} context={browse ? page.title : ''} here={browse} />
     {/if}
   {/if}
 </div>

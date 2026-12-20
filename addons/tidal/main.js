@@ -163,6 +163,7 @@ function trackItem(t, album) {
     albumBrowse: album.id ? `album:${album.id}` : null,
     artistBrowse: (t.artist && t.artist.id) || (t.artists && t.artists[0] && t.artists[0].id) ? `artist:${(t.artist && t.artist.id) || t.artists[0].id}` : null,
     link: `https://tidal.com/browse/track/${t.id}`,
+    subtitleLinks: artistLinks(t.artists && t.artists.length ? t.artists : t.artist ? [t.artist] : []),
     meta: {
       artist,
       album: album.title || "",
@@ -176,9 +177,20 @@ function trackItem(t, album) {
   };
 }
 
-const albumCard = (a) => ({ id: String(a.id), title: a.version ? `${a.title} (${a.version})` : a.title, subtitle: [a.artist && a.artist.name, year(a), badge(a)].filter(Boolean).join(" · "), image: img(a.cover, 640), browse: `album:${a.id}` });
+// Each artist's name opens their page.
+const artistLinks = (artists) => (artists || []).filter((a) => a && a.id).map((a) => ({ text: a.name, browse: `artist:${a.id}` }));
+const albumCard = (a) => ({
+  id: String(a.id),
+  title: a.version ? `${a.title} (${a.version})` : a.title,
+  subtitle: [a.artist && a.artist.name, year(a), badge(a)].filter(Boolean).join(" · "),
+  image: img(a.cover, 640),
+  browse: `album:${a.id}`,
+  artistBrowse: a.artist && a.artist.id ? `artist:${a.artist.id}` : null,
+  subtitleLinks: artistLinks(a.artist ? [a.artist] : a.artists),
+  meta: a.artist ? { artist: a.artist.name, album: a.title, albumArtist: a.artist.name } : null,
+});
 const playlistCard = (p) => ({ id: String(p.uuid), title: p.title, subtitle: [p.creator && p.creator.name, p.numberOfTracks ? `${p.numberOfTracks} songs` : ""].filter(Boolean).join(" · "), image: p.squareImage ? img(p.squareImage, 480) : p.image ? `https://resources.tidal.com/images/${p.image.replace(/-/g, "/")}/480x320.jpg` : "", browse: `playlist:${p.uuid}` });
-const artistCard = (a) => ({ id: String(a.id), title: a.name, subtitle: "Artist", image: img(a.picture, 320), browse: `artist:${a.id}` });
+const artistCard = (a) => ({ id: String(a.id), title: a.name, subtitle: "Artist", image: img(a.picture, 320), browse: `artist:${a.id}`, artistBrowse: `artist:${a.id}` });
 
 function parse(id) {
   const [base, off] = id.split("@");
@@ -221,6 +233,7 @@ function albumPage(key) {
   return {
     title: a.version ? `${a.title} (${a.version})` : a.title,
     subtitle: [a.artist && a.artist.name, year(a), badge(a), a.numberOfTracks ? `${a.numberOfTracks} songs` : ""].filter(Boolean).join(" · "),
+    subtitleLinks: artistLinks(a.artist ? [a.artist] : a.artists),
     image: img(a.cover, 1280),
     downloadable: streamDownloads(),
     sections: [

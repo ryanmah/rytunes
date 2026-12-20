@@ -174,5 +174,9 @@ A Page with `"downloadable": true` gets a **Download** button for all its songs.
 
 Names in subtitles can open pages. In an item's subtitle (parts separated by
 ` · `), the part equal to `meta.artist` opens `artistBrowse` and the part equal
-to `meta.album` opens `albumBrowse`. A Page's subtitle uses
+to `meta.album` opens `albumBrowse`. For more than one link (several artists,
+"A, B"), items and Pages take
 `"subtitleLinks": [{ "text": "Massive Attack", "browse": "artist:7" }]`.
+A song row's title opens its `albumBrowse` (unless that's the page shown).
+Give artist cards `artistBrowse` equal to their `browse`, and album cards a
+`meta` with `artist` and `album`, so their menus can offer Find in.

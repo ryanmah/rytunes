@@ -214,6 +214,11 @@ class AppStore {
     try { this.addons = await api.addonsList(); } catch (e) { console.warn(e); }
   }
   /** Where a radio or addon queue entry came from. */
+  /** The page an "addon:<addon>:<browse>" link opens. */
+  linkRoute(link: string): Route {
+    const m = link.match(/^addon:([^:]+):(.*)$/);
+    return m ? (m[2] ? { page: 'addon', id: m[1], browse: m[2] } : { page: 'addon', id: m[1] }) : { page: 'radio' };
+  }
   sourceRoute(t: Track): Route {
     const m = t.albumId.match(/^addon:([^:]+):(.*)$/);
     if (m) return m[2] ? { page: 'addon', id: m[1], browse: m[2] } : { page: 'addon', id: m[1] };

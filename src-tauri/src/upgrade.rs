@@ -109,6 +109,26 @@ pub fn match_tracks<'a>(lib: &[Track], items: &'a [Item]) -> Vec<(Track, &'a Ite
     out
 }
 
+/// The addon song that's the same recording as one library song, from a
+/// song search: same title and length (as `match_tracks`), and by the same
+/// artist, so a cover version doesn't count.
+pub fn match_song<'a>(t: &Track, items: &'a [Item]) -> Option<&'a Item> {
+    let names: Vec<&String> = [&t.artist, &t.album_artist].into_iter().filter(|a| artist_known(a)).collect();
+    let by_artist: Vec<Item> = items
+        .iter()
+        .filter(|i| {
+            let m = i.meta.clone().unwrap_or_default();
+            names.is_empty() || names.iter().any(|a| alike(&m.artist, a) > 0 || alike(&m.album_artist, a) > 0)
+        })
+        .cloned()
+        .collect();
+    let mut solo = t.clone();
+    // Track numbers mean nothing across albums.
+    solo.track_no = None;
+    let found = match_tracks(std::slice::from_ref(&solo), &by_artist).into_iter().next()?.1.id.clone();
+    items.iter().find(|i| i.id == found)
+}
+
 /// A file's audio quality, best last when compared: lossless beats lossy,
 /// then bit depth, sample rate and bitrate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -179,6 +199,18 @@ mod tests {
         assert!(match_tracks(&lib, &[item("y", "Opening", 1, 260)]).is_empty());
         // Same title, far too long: probably a different version.
         assert!(match_tracks(&[track("Angel", 1, 200)], &[item("z", "Angel", 1, 400)]).is_empty());
+    }
+
+    #[test]
+    fn a_song_search_needs_the_same_artist() {
+        let mut t = track("Teardrop", 3, 330);
+        t.artist = "Massive Attack".into();
+        let mut cover = item("c", "Teardrop", 1, 330);
+        cover.meta.as_mut().unwrap().artist = "Newton Faulkner".into();
+        let mut real = item("r", "Teardrop (2019 Remaster)", 7, 331);
+        real.meta.as_mut().unwrap().artist = "Massive Attack".into();
+        assert_eq!(match_song(&t, &[cover.clone(), real]).map(|i| i.id.as_str()), Some("r"));
+        assert!(match_song(&t, &[cover]).is_none());
     }
 
     #[test]

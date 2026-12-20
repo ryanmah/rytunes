@@ -2,7 +2,7 @@
   "id": "tidal",
   "name": "Tidal",
   "description": "Stream Tidal with your subscription, up to 24-bit/192 kHz: search, favourites, playlists, albums and artists, and download songs into your library as FLAC.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "protocol": 2,
   "icon": "lucide:waves",
   "searchHint": "Search Tidal",

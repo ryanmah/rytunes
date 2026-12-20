@@ -487,7 +487,7 @@ mod tests {
             id: 1, path: "/elsewhere/x/02 Song?.flac".into(), title: "Song".into(), artist: "A".into(), album: "B: Live".into(),
             album_artist: "AC/DC".into(), year: None, track_no: None, disc_no: None, duration_ms: 0, format: String::new(),
             sample_rate: None, bitrate: None, added_at: 0, album_id: String::new(), play_count: 0, last_played: None,
-            favourite: false, youtube_id: None, art_url: None, resume_ms: None,
+            favourite: false, youtube_id: None, art_url: None, resume_ms: None, artist_link: None,
         };
         assert_eq!(device_rel(&t, Path::new("/music")), "AC_DC/B_ Live/02 Song_.flac");
         let mut inside = t.clone();

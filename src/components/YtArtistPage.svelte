@@ -3,7 +3,7 @@
   import { Download, ExternalLink, RotateCw } from 'lucide-svelte';
   import { api, ytBrowseUrl, type YtAlbum, type YtArtistPage } from '../lib/api';
   import { app } from '../lib/app.svelte';
-  import { downloadAlbum, ytAlbumMenu } from '../lib/menus';
+  import { downloadAlbum, ytAlbumMenu, artistMenu } from '../lib/menus';
   import Cover from './Cover.svelte';
   import DownloadsPanel from './DownloadsPanel.svelte';
 
@@ -44,7 +44,7 @@
         <div class="art"><Cover url={page.thumbnail} radius={999} /></div>
         <div>
           <div class="overline">Artist · YouTube Music</div>
-          <h1>{page.name}</h1>
+          <h1 oncontextmenu={(e) => app.openMenu(e, artistMenu(page!.name, 'yt'))}>{page.name}</h1>
           <div class="count">{page.albums.length} releases{local.length ? ` · ${local.length} in your library` : ''}</div>
           <div class="buttons">
             {#if local.length}<button class="btn-secondary" onclick={() => app.navigate({ page: 'artist', name: local[0].artist })}>Your library</button>{/if}

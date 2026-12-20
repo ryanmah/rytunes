@@ -5,9 +5,10 @@
   import Cover from './Cover.svelte';
   import AddonSubtitle from './AddonSubtitle.svelte';
   import { linkItems } from '../lib/links';
+  import { findIn } from '../lib/menus';
   import type { MenuItem } from '../lib/app.svelte';
 
-  let { addon, sections = $bindable(), context = '' }: { addon: AddonInfo; sections: AddonSection[]; context?: string } = $props();
+  let { addon, sections = $bindable(), context = '', here = '' }: { addon: AddonInfo; sections: AddonSection[]; context?: string; here?: string } = $props();
   let loadingMore = $state<number | null>(null);
 
   const pathOf = (it: AddonItem) => (!it.play ? '' : it.play.via === 'ytdlp' ? `ytdl:${it.play.url}` : it.live ? `stream:${it.play.url}` : `url:${it.play.url}`);
@@ -52,6 +53,18 @@
     } catch (e) { app.notify(String(e)); }
     finally { loadingMore = null; }
   }
+  // Whether a browse id is the page being shown ("album:1" and "bought:1" are
+  // the same album).
+  const samePage = (b: string) => !!here && (b === here || b.slice(b.indexOf(':')) === here.slice(here.indexOf(':')));
+  // What an item is, for Find in: a song (playable, with details), an album
+  // (opens a page and has album details) or an artist (opens their own page).
+  function kindOf(it: AddonItem): 'song' | 'album' | 'artist' | null {
+    if (it.live) return null;
+    if (it.play && it.meta) return 'song';
+    if (!it.play && it.browse && it.meta?.album) return 'album';
+    if (!it.play && it.browse && it.browse === it.artistBrowse) return 'artist';
+    return null;
+  }
   // The same menu YouTube Music songs have: play, queue, download, go to, link.
   function menu(e: MouseEvent, sec: AddonSection, i: number) {
     const it = sec.items[i];
@@ -66,10 +79,18 @@
       if (!it.live) items.push({ label: 'Play next', action: () => queue(true) }, { label: 'Add to queue', action: () => queue(false) });
     }
     if (it.download) items.push({ separator: true }, { label: 'Download to library', action: () => download([it]) });
+    const kind = kindOf(it);
     const nav: MenuItem[] = [];
     if (it.albumBrowse) nav.push({ label: 'Go to album', action: () => go(it.albumBrowse!) });
-    if (it.artistBrowse) nav.push({ label: it.meta ? 'Go to artist' : 'Go to show', action: () => go(it.artistBrowse!) });
-    if (it.browse && it.browse !== it.artistBrowse && it.browse !== it.albumBrowse) nav.push({ label: 'Open', action: () => open(it) });
+    if (it.artistBrowse) nav.push({ label: it.meta || kind === 'artist' ? 'Go to artist' : 'Go to show', action: () => go(it.artistBrowse!) });
+    if (it.browse && it.browse !== it.artistBrowse && it.browse !== it.albumBrowse) nav.push({ label: kind === 'album' ? 'Go to album' : 'Open', action: () => open(it) });
+    // Find the same song, album or artist in the library, YouTube Music and other addons.
+    const from = `addon:${addon.manifest.id}` as const;
+    const who = it.meta?.artist || it.meta?.albumArtist || '';
+    if (kind === 'song') nav.push({ label: 'Find in', submenu: findIn(`${who} ${it.title}`.trim(), 'songs', { from }) });
+    if (kind === 'album') nav.push({ label: 'Find in', submenu: findIn(`${who} ${it.meta?.album || it.title}`.trim(), 'albums', { from }) });
+    if (kind === 'artist') nav.push({ label: 'Find in', submenu: findIn(it.title, 'artists', { from }) });
+    if (kind !== 'artist' && who) nav.push({ label: `Find ${who} in`, submenu: findIn(who, 'artists', { from }) });
     if (it.link) nav.push(...linkItems(it.link, `Open on ${name}`));
     if (nav.length) items.push({ separator: true }, ...nav);
     if (items.length) app.openMenu(e, items);
@@ -135,6 +156,7 @@
             </button>
             <div class="rbody">
               {#if it.browse}<button class="rt link" onclick={() => open(it)}>{#if cur && app.player.playing}<AudioLines size={13} color="var(--accent)" /> {/if}{it.title}</button>
+              {:else if it.play && it.albumBrowse && !samePage(it.albumBrowse)}<button class="rt link" title="Go to album" onclick={(e) => { e.stopPropagation(); app.navigate({ page: 'addon', id: addon.manifest.id, browse: it.albumBrowse! }); }} ondblclick={(e) => e.stopPropagation()}>{#if cur && app.player.playing}<AudioLines size={13} color="var(--accent)" /> {/if}{it.title}</button>
               {:else if it.play}<button class="rt link" title="Play" onclick={(e) => { e.stopPropagation(); play(sec, i); }} ondblclick={(e) => e.stopPropagation()}>{#if cur && app.player.playing}<AudioLines size={13} color="var(--accent)" /> {/if}{it.title}</button>
               {:else}<div class="rt">{it.title}</div>{/if}
               <div class="rm"><AddonSubtitle addon={addon.manifest.id} text={it.subtitle} item={it} />{#if it.subtitle && rest(it)}{' · '}{/if}{rest(it)}{#if !it.play && !it.browse} · no audio{/if}</div>

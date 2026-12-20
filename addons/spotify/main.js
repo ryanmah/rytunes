@@ -84,6 +84,8 @@ function api(path, query) {
 
 const img = (images) => (images && images.length ? images[0].url : "");
 const names = (artists) => (artists || []).map((a) => a.name).join(", ");
+// Each artist's name opens their page.
+const artistLinks = (artists) => (artists || []).filter((a) => a.id).map((a) => ({ text: a.name, browse: `artist:${a.id}` }));
 
 function trackItem(t, album) {
   album = t.album || album || {};
@@ -98,6 +100,7 @@ function trackItem(t, album) {
     albumBrowse: album.id ? `album:${album.id}` : null,
     artistBrowse: t.artists && t.artists[0] && t.artists[0].id ? `artist:${t.artists[0].id}` : null,
     link: t.id ? `https://open.spotify.com/track/${t.id}` : null,
+    subtitleLinks: artistLinks(t.artists),
     meta: {
       artist: names(t.artists),
       album: album.name || "",
@@ -111,9 +114,18 @@ function trackItem(t, album) {
   };
 }
 
-const albumCard = (a) => ({ id: a.id, title: a.name, subtitle: [names(a.artists), (a.release_date || "").slice(0, 4)].filter(Boolean).join(" · "), image: img(a.images), browse: `album:${a.id}` });
+const albumCard = (a) => ({
+  id: a.id,
+  title: a.name,
+  subtitle: [names(a.artists), (a.release_date || "").slice(0, 4)].filter(Boolean).join(" · "),
+  image: img(a.images),
+  browse: `album:${a.id}`,
+  artistBrowse: a.artists && a.artists[0] && a.artists[0].id ? `artist:${a.artists[0].id}` : null,
+  subtitleLinks: artistLinks(a.artists),
+  meta: { artist: names(a.artists), album: a.name, albumArtist: names(a.artists) },
+});
 const playlistCard = (p) => ({ id: p.id, title: p.name, subtitle: [p.owner && p.owner.display_name, p.items ? `${p.items.total} songs` : p.tracks ? `${p.tracks.total} songs` : ""].filter(Boolean).join(" · "), image: img(p.images), browse: `playlist:${p.id}` });
-const artistCard = (a) => ({ id: a.id, title: a.name, subtitle: "Artist", image: img(a.images), browse: `artist:${a.id}` });
+const artistCard = (a) => ({ id: a.id, title: a.name, subtitle: "Artist", image: img(a.images), browse: `artist:${a.id}`, artistBrowse: `artist:${a.id}` });
 
 // Pages "kind:id@offset".
 function parse(id) {
@@ -189,6 +201,7 @@ function browse(id) {
       return {
         title: a.name,
         subtitle: [names(a.artists), (a.release_date || "").slice(0, 4), `${a.total_tracks} songs`].filter(Boolean).join(" · "),
+        subtitleLinks: artistLinks(a.artists),
         image: img(a.images),
         downloadable: true,
         sections: [

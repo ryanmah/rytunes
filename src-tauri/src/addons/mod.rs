@@ -137,6 +137,8 @@ pub struct Item {
     pub artist_browse: Option<String>,
     /// The song or item on the service's own website.
     pub link: Option<String>,
+    /// Names in the subtitle that open pages: each of several artists.
+    pub subtitle_links: Vec<SubtitleLink>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]

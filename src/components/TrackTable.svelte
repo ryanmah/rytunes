@@ -8,7 +8,7 @@
   import { onMount } from 'svelte';
   import { AudioLines, Heart, ChevronUp, ChevronDown } from 'lucide-svelte';
   import { fmtTime, quality, type Track } from '../lib/api';
-  import { app, type MenuItem } from '../lib/app.svelte';
+  import { app, type MenuItem, type Route } from '../lib/app.svelte';
   import { trackMenu } from '../lib/menus';
   import Cover from './Cover.svelte';
   import { startRowDrag, justDragged } from '../lib/dragsort';
@@ -47,6 +47,21 @@
   const labels: Record<Col, string> = {
     index: '#', title: 'Title', artist: 'Artist', album: 'Album', quality: 'Quality', plays: 'Plays', heart: '', time: 'Time',
   };
+  // Where a song's artist and album names go: the library's pages, or the
+  // YouTube Music, podcast or addon page a non-library song came from.
+  function artistRoute(t: Track): Route | null {
+    if (t.artistLink) return app.linkRoute(t.artistLink);
+    if (t.id > 0 && (t.albumArtist || t.artist)) return { page: 'artist', name: t.albumArtist || t.artist };
+    return null;
+  }
+  function albumRoute(t: Track): Route | null {
+    if (!t.album) return null;
+    if (t.id > 0) return { page: 'album', id: t.albumId };
+    if (t.albumId.startsWith('yt:')) return { page: 'ytAlbum', id: t.albumId.slice(3) };
+    if (t.albumId.startsWith('pod:')) return { page: 'podcast', id: Number(t.albumId.slice(4)) };
+    if (t.albumId.startsWith('addon:')) return app.sourceRoute(t);
+    return null;
+  }
   const template = $derived(columns.map((c) => widths[c]).join(' '));
   const rowH = $derived(thumbs ? 44 : 38);
 
@@ -175,9 +190,11 @@
               <button class="ellipsis tlink" title="Play" onclick={(e) => { e.stopPropagation(); onplay(list, i); }} ondblclick={(e) => e.stopPropagation()}>{t.title}</button>
             </span>
           {:else if c === 'artist'}
-            <span class="cell artist ellipsis">{t.artist}</span>
+            {@const ar = artistRoute(t)}
+            <span class="cell artist ellipsis">{#if ar}<button class="tlink" title="Go to artist" onclick={(e) => { e.stopPropagation(); app.navigate(ar); }} ondblclick={(e) => e.stopPropagation()}>{t.artist}</button>{:else}{t.artist}{/if}</span>
           {:else if c === 'album'}
-            <span class="cell album ellipsis">{t.album}</span>
+            {@const al = albumRoute(t)}
+            <span class="cell album ellipsis">{#if al}<button class="tlink" title="Go to album" onclick={(e) => { e.stopPropagation(); app.navigate(al); }} ondblclick={(e) => e.stopPropagation()}>{t.album}</button>{:else}{t.album}{/if}</span>
           {:else if c === 'quality'}
             <span class="cell quality">{quality(t)}</span>
           {:else if c === 'plays'}
@@ -238,4 +255,5 @@
   .heart button.on:hover { color: var(--accent); }
   .tlink { text-align: left; font: inherit; color: inherit; min-width: 0; cursor: pointer; }
   .tlink:hover { text-decoration: underline; }
+  .artist .tlink, .album .tlink { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

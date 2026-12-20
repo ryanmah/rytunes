@@ -53,6 +53,9 @@ pub struct Track {
     /// Where to start playing (podcast episodes resume).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_ms: Option<u64>,
+    /// For a streaming addon's song: its artist's page ("addon:<id>:<browse>").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist_link: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -312,6 +315,7 @@ pub fn read_track(path: &Path) -> Result<Track> {
         youtube_id: tag.and_then(|t| t.comment()).and_then(|c| youtube_id_from(&c)),
         art_url: None,
         resume_ms: None,
+        artist_link: None,
     })
 }
 
@@ -444,6 +448,7 @@ fn row_to_track(r: &rusqlite::Row) -> rusqlite::Result<Track> {
         youtube_id: r.get(18)?,
         art_url: None,
         resume_ms: None,
+        artist_link: None,
     })
 }
 

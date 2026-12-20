@@ -8,6 +8,8 @@ export interface Track {
   format: string; sampleRate: number | null; bitrate: number | null; addedAt: number; albumId: string;
   playCount: number; lastPlayed: number | null; favourite: boolean;
   youtubeId: string | null; artUrl?: string;
+  /** A streaming addon song's artist page: "addon:<addon>:<browse>". */
+  artistLink?: string;
 }
 export interface ArtistSummary { name: string; albumCount: number; trackCount: number; durationMs: number; coverAlbumId: string }
 export interface Playlist { id: number; name: string; trackCount: number; durationMs: number; coverAlbumId: string | null }
@@ -79,7 +81,7 @@ export interface AddonManifest {
 }
 export interface AddonMeta { artist: string; album: string; albumArtist: string; durationMs: number; trackNo: number | null; discNo: number | null; year: number | null; isrc: string }
 export interface AddonInfo { manifest: AddonManifest; enabled: boolean; manifestUrl: string }
-export interface AddonItem { id: string; title: string; subtitle: string; description: string; image: string; date: string; duration: number; tags: string[]; live: boolean; play: { url: string; via: string } | null; browse: string | null; meta?: AddonMeta | null; download?: boolean; albumBrowse?: string | null; artistBrowse?: string | null; link?: string | null }
+export interface AddonItem { id: string; title: string; subtitle: string; description: string; image: string; date: string; duration: number; tags: string[]; live: boolean; play: { url: string; via: string } | null; browse: string | null; meta?: AddonMeta | null; download?: boolean; albumBrowse?: string | null; artistBrowse?: string | null; link?: string | null; subtitleLinks?: { text: string; browse: string }[] }
 export interface AddonSection { title: string; layout: 'live' | 'cards' | 'rows'; items: AddonItem[]; more: string | null; moreLabel: string | null }
 export interface AddonPage { title: string; subtitle: string; description: string; image: string; sections: AddonSection[]; downloadable?: boolean; subtitleLinks?: { text: string; browse: string }[] }
 export interface Station { uuid: string; name: string; url: string; favicon: string; homepage: string; tags: string[]; country: string; countryCode: string; codec: string; bitrate: number; votes: number; clicks: number }
@@ -168,7 +170,7 @@ export const api = {
   addonAction: (id: string, action: string) => invoke<{ message?: string; signedIn?: boolean; text?: string } | null>('addon_action', { id, action }),
   addonDownload: (addon: string, items: AddonItem[]) => invoke<number>('addon_download', { addon, items }),
   /** Replaces a library album's songs with better copies from Qobuz or Tidal (or the given addon songs). */
-  libraryUpgrade: (albumId: string, opts: { trackIds?: number[]; addon?: string; items?: AddonItem[] } = {}) =>
+  libraryUpgrade: (albumId: string | null, opts: { trackIds?: number[]; addon?: string; items?: AddonItem[] } = {}) =>
     invoke<string>('library_upgrade', { albumId, trackIds: opts.trackIds ?? null, addon: opts.addon ?? null, items: opts.items ?? null }),
   addonAlbumInLibrary: (items: AddonItem[]) => invoke<string | null>('addon_album_in_library', { items }),
   addonSetEnabled: (id: string, enabled: boolean) => invoke<void>('addon_set_enabled', { id, enabled }),

@@ -178,6 +178,9 @@ const streamDownloads = () => (host.settings().downloads || "Anything I can stre
 
 function trackItem(t, album, bought) {
   album = t.album || album || {};
+  // In bought-albums-only mode, a song from an album the account bought
+  // (found by search, in a playlist…) downloads as bought.
+  if (!bought && !streamDownloads() && album.id) bought = boughtAlbums().includes(String(album.id));
   const canDownload = t.streamable !== false && (bought || streamDownloads());
   const artist = (t.performer && t.performer.name) || (album.artist && album.artist.name) || "";
   return {
@@ -216,7 +219,7 @@ const albumCard = (a, bought) => ({
   meta: a.artist ? { artist: a.artist.name, album: a.title, albumArtist: a.artist.name } : null,
 });
 const playlistCard = (p) => ({ id: String(p.id), title: p.name, subtitle: [p.owner && p.owner.name, p.tracks_count ? `${p.tracks_count} songs` : ""].filter(Boolean).join(" · "), image: (p.images300 && p.images300[0]) || (p.images && p.images[0]) || p.image_rectangle_mini && p.image_rectangle_mini[0] || "", browse: `playlist:${p.id}` });
-const artistCard = (a) => ({ id: String(a.id), title: a.name, subtitle: a.albums_count ? `${a.albums_count} albums` : "Artist", image: (a.image && (a.image.large || a.image.medium)) || "", browse: `artist:${a.id}` });
+const artistCard = (a) => ({ id: String(a.id), title: a.name, subtitle: a.albums_count ? `${a.albums_count} albums` : "Artist", image: (a.image && (a.image.large || a.image.medium)) || "", browse: `artist:${a.id}`, artistBrowse: `artist:${a.id}` });
 
 function parse(id) {
   const [base, off] = id.split("@");
@@ -293,8 +296,14 @@ function libraryPage() {
 function boughtAlbums() {
   const c = host.storage.get("bought");
   if (c && Date.now() - c.at < 600000) return c.ids;
-  const r = call("purchase/getUserPurchases", { limit: 500 });
-  const ids = ((r.albums && r.albums.items) || []).map((a) => String(a.id));
+  let ids = [];
+  try {
+    const r = call("purchase/getUserPurchases", { limit: 500 });
+    ids = ((r.albums && r.albums.items) || []).map((a) => String(a.id));
+  } catch (e) {
+    if (String(e.message) === "NOT_SIGNED_IN") throw e;
+    host.log(`Qobuz: couldn't list purchases: ${e.message}`);
+  }
   host.storage.set("bought", { at: Date.now(), ids });
   return ids;
 }

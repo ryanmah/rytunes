@@ -147,6 +147,7 @@ pub(crate) fn yt_queue_track(t: &YtTrack, album_artist: &str) -> Track {
         youtube_id: Some(t.video_id.clone()),
         art_url: (!t.thumbnail.is_empty()).then(|| t.thumbnail.clone()),
         resume_ms: None,
+        artist_link: None,
     }
 }
 
@@ -1510,6 +1511,7 @@ async fn podcast_play(state: State<'_, AppState>, ids: Vec<i64>, start: usize) -
                     } else {
                         pod.map(|p| p.settings.skip_intro_sec as u64 * 1000).filter(|ms| *ms > 0)
                     },
+                    artist_link: None,
                 }
             })
             .collect()
@@ -1623,6 +1625,7 @@ fn radio_track(path: String, title: &str, subtitle: &str, image: &str, key: &str
         youtube_id: None,
         art_url: (!image.is_empty()).then(|| image.to_string()),
         resume_ms: None,
+        artist_link: None,
     }
 }
 
@@ -2157,6 +2160,17 @@ fn page_items(v: &serde_json::Value) -> Vec<addons::Item> {
 /// albums and keeps the one most of the songs match. Returns the matches
 /// (downloadable ones only) or why there are none.
 async fn find_upgrade(m: &addons::Manifest, tracks: &[library::Track]) -> Result<Vec<(library::Track, addons::Item)>, String> {
+    find_upgrade_in(m, tracks).await.map_err(|e| {
+        // Network and script errors, short: "couldn't reach Tidal".
+        if e.contains("error sending request") || e.contains("timed out") {
+            format!("couldn't reach {}", m.name)
+        } else {
+            e.lines().next().unwrap_or_default().chars().take(120).collect()
+        }
+    })
+}
+
+async fn find_upgrade_in(m: &addons::Manifest, tracks: &[library::Track]) -> Result<Vec<(library::Track, addons::Item)>, String> {
     let first = &tracks[0];
     let artist = if first.album_artist.is_empty() { first.artist.clone() } else { first.album_artist.clone() };
     let found = script_call(m.clone(), "search", vec![serde_json::json!(format!("{} {}", artist, upgrade::norm(&first.album)))], std::time::Duration::from_secs(60)).await?;
@@ -2187,6 +2201,21 @@ async fn find_upgrade(m: &addons::Manifest, tracks: &[library::Track]) -> Result
             break;
         }
     }
+    // Songs the album didn't cover (singles, compilations, a different
+    // edition): look each one up on its own.
+    let missing: Vec<library::Track> = tracks.iter().filter(|t| !best.iter().any(|(b, _)| b.id == t.id)).cloned().collect();
+    for t in missing.iter().take(50) {
+        let who = if t.artist.is_empty() { &t.album_artist } else { &t.artist };
+        let Ok(found) = script_call(m.clone(), "search", vec![serde_json::json!(format!("{} {}", who, upgrade::norm(&t.title)))], std::time::Duration::from_secs(60)).await else { continue };
+        let songs: Vec<addons::Item> = page_items(&found).into_iter().filter(|i| i.play.is_some() && i.meta.is_some()).collect();
+        if let Some(i) = upgrade::match_song(t, &songs) {
+            if i.download {
+                best.push((t.clone(), i.clone()));
+            } else {
+                not_downloadable = true;
+            }
+        }
+    }
     if best.is_empty() {
         return Err(if not_downloadable {
             format!("{} has it, but downloads are off in its settings (or limited to bought albums)", m.name)
@@ -2202,58 +2231,91 @@ async fn find_upgrade(m: &addons::Manifest, tracks: &[library::Track]) -> Result
 /// those songs; otherwise it looks the album up itself. Replaced files go
 /// to the trash, and each song keeps its place in the library and playlists.
 #[tauri::command]
-async fn library_upgrade(app: AppHandle, state: State<'_, AppState>, album_id: String, track_ids: Option<Vec<i64>>, addon: Option<String>, items: Option<Vec<addons::Item>>) -> Res<String> {
-    let mut tracks = state.library.lock().album_tracks(&album_id).map_err(err)?;
-    if let Some(ids) = &track_ids {
-        tracks.retain(|t| ids.contains(&t.id));
-    }
-    if tracks.is_empty() {
-        return Err("That album isn't in your library.".into());
-    }
-    let (m, pairs) = if let (Some(addon), Some(items)) = (addon, items) {
-        let m = script_addon(&state, &addon)?;
-        let items: Vec<_> = items.into_iter().filter(|i| i.download).collect();
-        let pairs: Vec<_> = upgrade::match_tracks(&tracks, &items).into_iter().map(|(t, i)| (t, i.clone())).collect();
-        if pairs.is_empty() {
-            return Err(format!("None of the songs here match the ones in your library's “{}”.", tracks[0].album));
-        }
-        (m, pairs)
-    } else {
-        let installed = installed_addons(&state.library.lock());
-        let mut why = vec![];
-        let mut got = None;
-        for id in UPGRADE_SOURCES {
-            let Some(a) = installed.iter().find(|a| a.manifest.id == *id && a.manifest.kind == "script") else { continue };
-            if !a.enabled {
-                continue;
-            }
-            match find_upgrade(&a.manifest, &tracks).await {
-                Ok(p) => {
-                    got = Some((a.manifest.clone(), p));
-                    break;
+async fn library_upgrade(app: AppHandle, state: State<'_, AppState>, album_id: Option<String>, track_ids: Option<Vec<i64>>, addon: Option<String>, items: Option<Vec<addons::Item>>) -> Res<String> {
+    let tracks = {
+        let lib = state.library.lock();
+        match (&album_id, &track_ids) {
+            (Some(a), ids) if !a.is_empty() => {
+                let mut t = lib.album_tracks(a).map_err(err)?;
+                if let Some(ids) = ids {
+                    t.retain(|x| ids.contains(&x.id));
                 }
-                Err(e) => why.push(e),
+                t
             }
-        }
-        match got {
-            Some(g) => g,
-            None if why.is_empty() => return Err("Upgrading needs the Qobuz or Tidal addon, turned on and signed in.".into()),
-            None => return Err(format!("Couldn't find “{}” to upgrade: {}.", tracks[0].album, why.join("; "))),
+            (_, Some(ids)) => lib.tracks(ids).map_err(err)?,
+            _ => vec![],
         }
     };
+    if tracks.is_empty() {
+        return Err("Those songs aren't in your library.".into());
+    }
+    let what = if tracks.len() == 1 { format!("“{}”", tracks[0].title) } else if tracks.iter().all(|t| t.album_id == tracks[0].album_id) { format!("“{}”", tracks[0].album) } else { format!("{} songs", tracks.len()) };
+    let mut jobs: Vec<(addons::Manifest, library::Track, addons::Item)> = vec![];
+    if let (Some(addon), Some(items)) = (addon, items) {
+        let m = script_addon(&state, &addon)?;
+        let items: Vec<_> = items.into_iter().filter(|i| i.download).collect();
+        jobs = upgrade::match_tracks(&tracks, &items).into_iter().map(|(t, i)| (m.clone(), t, i.clone())).collect();
+        if jobs.is_empty() {
+            return Err(format!("None of the songs here match the ones in your library's “{}”.", tracks[0].album));
+        }
+    } else {
+        let installed = installed_addons(&state.library.lock());
+        let sources: Vec<addons::Manifest> = UPGRADE_SOURCES
+            .iter()
+            .filter_map(|id| installed.iter().find(|a| a.manifest.id == *id && a.manifest.kind == "script" && a.enabled))
+            .map(|a| a.manifest.clone())
+            .collect();
+        if sources.is_empty() {
+            return Err("Upgrading needs the Qobuz or Tidal addon, turned on and signed in.".into());
+        }
+        // One album at a time; each song from the first source that has it.
+        let mut albums: Vec<Vec<library::Track>> = vec![];
+        for t in tracks.iter() {
+            match albums.iter_mut().find(|g| g[0].album_id == t.album_id) {
+                Some(g) => g.push(t.clone()),
+                None => albums.push(vec![t.clone()]),
+            }
+        }
+        let mut why = vec![];
+        for group in albums {
+            let mut left = group;
+            for m in &sources {
+                if left.is_empty() {
+                    break;
+                }
+                match find_upgrade(m, &left).await {
+                    Ok(p) => {
+                        left.retain(|t| !p.iter().any(|(x, _)| x.id == t.id));
+                        jobs.extend(p.into_iter().map(|(t, i)| (m.clone(), t, i)));
+                    }
+                    Err(e) => why.push(e),
+                }
+            }
+        }
+        if jobs.is_empty() {
+            why.dedup();
+            return Err(format!("Couldn't find {what} to upgrade: {}.", why.join("; ")));
+        }
+    }
     if UPGRADING.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return Err("An upgrade is already running.".into());
     }
-    let missing = tracks.len() - pairs.len();
+    let missing = tracks.len() - jobs.len();
+    let mut from: Vec<String> = vec![];
+    for (m, _, _) in &jobs {
+        if !from.contains(&m.name) {
+            from.push(m.name.clone());
+        }
+    }
     let msg = format!(
         "Upgrading {} {} from {}{}",
-        pairs.len(),
-        if pairs.len() == 1 { "song" } else { "songs" },
-        m.name,
-        if missing > 0 { format!(" ({missing} not found there)") } else { String::new() }
+        jobs.len(),
+        if jobs.len() == 1 { "song" } else { "songs" },
+        from.join(" and "),
+        if missing > 0 { format!(" ({missing} not found)") } else { String::new() }
     );
     std::thread::spawn(move || {
-        upgrade_files(&app, &m, pairs);
+        upgrade_files(&app, jobs);
         UPGRADING.store(false, std::sync::atomic::Ordering::SeqCst);
     });
     Ok(msg)
@@ -2261,14 +2323,21 @@ async fn library_upgrade(app: AppHandle, state: State<'_, AppState>, album_id: S
 
 /// Downloads each match and, if it's better than the library's file, puts it
 /// in that file's place: same folder, same tags, same library entry.
-fn upgrade_files(app: &AppHandle, m: &addons::Manifest, pairs: Vec<(library::Track, addons::Item)>) {
+fn upgrade_files(app: &AppHandle, pairs: Vec<(addons::Manifest, library::Track, addons::Item)>) {
     let state = app.state::<AppState>();
-    let tmp = std::env::temp_dir().join(format!("rytunes-upgrade-{}", m.id));
+    let tmp = std::env::temp_dir().join("rytunes-upgrade");
     let _ = std::fs::create_dir_all(&tmp);
     let client = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(1800)).build().expect("http");
     let (mut done, mut same, mut failed) = (0, 0, 0);
     let mut best: Option<upgrade::Quality> = None;
-    for (n, (old, item)) in pairs.iter().enumerate() {
+    let mut names: Vec<String> = vec![];
+    for (m, _, _) in &pairs {
+        if !names.contains(&m.name) {
+            names.push(m.name.clone());
+        }
+    }
+    let from = names.join(" and ");
+    for (n, (m, old, item)) in pairs.iter().enumerate() {
         let _ = app.emit("notify", format!("Upgrading {} of {} from {}: {}", n + 1, pairs.len(), m.name, old.title));
         let r = (|| -> Result<bool, String> {
             let old_path = PathBuf::from(&old.path);
@@ -2332,7 +2401,7 @@ fn upgrade_files(app: &AppHandle, m: &addons::Manifest, pairs: Vec<(library::Tra
         }
     }
     let _ = app.emit("library-changed", ());
-    let mut parts = vec![if done == 0 { "Nothing was upgraded".to_string() } else { format!("Upgraded {done} {} from {}{}", if done == 1 { "song" } else { "songs" }, m.name, best.map(|q| format!(" (up to {})", q.label())).unwrap_or_default()) }];
+    let mut parts = vec![if done == 0 { "Nothing was upgraded".to_string() } else { format!("Upgraded {done} {} from {}{}", if done == 1 { "song" } else { "songs" }, from, best.map(|q| format!(" (up to {})", q.label())).unwrap_or_default()) }];
     if same > 0 {
         parts.push(format!("{same} already as good"));
     }
@@ -2424,7 +2493,9 @@ fn addon_tracks(addon: &str, addon_name: &str, playable: &[&addons::Item], conte
             let mut t = radio_track(path, &i.title, &sub, &i.image, &format!("{addon}:{}", i.id));
             t.album = if context.is_empty() { addon_name.clone() } else { context.clone() };
             t.album_artist = addon_name.clone();
-            t.album_id = format!("addon:{addon}:{}", i.browse.clone().unwrap_or_default());
+            // The song's album page (or the page it came from) and its artist's.
+            t.album_id = format!("addon:{addon}:{}", i.album_browse.clone().or_else(|| i.browse.clone()).unwrap_or_default());
+            t.artist_link = i.artist_browse.as_ref().filter(|_| i.meta.is_some()).map(|b| format!("addon:{addon}:{b}"));
             t.duration_ms = i.duration * 1000;
             if !i.live {
                 t.format = "Episode".into();

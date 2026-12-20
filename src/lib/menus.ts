@@ -40,6 +40,7 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
   // YouTube previews in the queue aren't library tracks: only offer what applies.
   if (tracks.some((t) => t.id < 0)) {
     const links: MenuItem[] = one?.youtubeId ? linkItems(ytWatchUrl(one.youtubeId), 'Open on music.youtube.com') : [];
+    if (one && one.title) links.unshift({ label: 'Find in', submenu: findIn(`${one.artist} ${one.title}`, 'songs', { from: one.youtubeId ? 'yt' : 'library' }) });
     return [...extra, ...(extra.length && links.length ? [{ separator: true } as MenuItem] : []), ...links];
   }
   const allFav = tracks.every((t) => app.isFav(t));
@@ -56,12 +57,13 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
       { separator: true },
       { label: 'Go to album', action: () => app.navigate({ page: 'album', id: one.albumId }) },
       { label: 'Go to artist', action: () => app.navigate({ page: 'artist', name: one.albumArtist }) },
-      { label: 'Find in', submenu: findIn(`${one.artist} ${one.title}`, 'songs', one) },
+      { label: 'Find in', submenu: findIn(`${one.artist} ${one.title}`, 'songs', { track: one }) },
     );
     if (one.youtubeId) items.push(...linkItems(ytWatchUrl(one.youtubeId), 'Open on music.youtube.com'));
   }
   items.push(
     { separator: true },
+    ...trackUpgradeItems(tracks),
     { label: one ? 'Edit info…' : `Edit info for ${tracks.length} songs…`, action: () => (app.dialog = { kind: 'tags', tracks, auto: false }) },
     { label: one ? 'Auto tag…' : `Auto tag ${tracks.length} songs…`, action: () => (app.dialog = { kind: 'tags', tracks, auto: true }) },
   );
@@ -92,13 +94,28 @@ export async function deleteAlbum(a: Album) {
   try { reportRemoval(await api.deleteAlbum(a.id)); return true; } catch (e) { app.notify(String(e)); return false; }
 }
 
-/** Find in → YouTube Music, every addon that can search, and the song's folder. */
-function findIn(q: string, tab: 'songs' | 'albums', track?: Track): MenuItem[] {
-  const items: MenuItem[] = [{ label: 'YouTube Music', action: () => app.navigate({ page: 'yt', q, tab }) }];
-  for (const a of app.addons.filter((x) => x.enabled && x.manifest.capabilities.includes('search'))) {
+/** Where an item came from, so Find in doesn't offer the same place. */
+export type FindFrom = 'library' | 'yt' | `addon:${string}`;
+
+/** Find in → your library, YouTube Music and every addon that can search (not
+ *  the one the item is from), and a library song's folder. */
+export function findIn(q: string, tab: 'songs' | 'albums' | 'artists', opts: { from?: FindFrom; track?: Track } = {}): MenuItem[] {
+  const from = opts.from ?? 'library';
+  const items: MenuItem[] = [];
+  if (from !== 'library') items.push({ label: 'Your library', action: () => app.navigate({ page: 'search', q }) });
+  if (from !== 'yt') items.push({ label: 'YouTube Music', action: () => app.navigate({ page: 'yt', q, tab }) });
+  for (const a of app.addons.filter((x) => x.enabled && x.manifest.capabilities.includes('search') && from !== `addon:${x.manifest.id}`)) {
     items.push({ label: a.manifest.name, action: () => app.navigate({ page: 'addon', id: a.manifest.id, q }) });
   }
-  if (track) items.push({ separator: true }, { label: 'Show in folder', action: () => revealItemInDir(track.path) });
+  if (opts.track && opts.track.id > 0) items.push({ separator: true }, { label: 'Show in folder', action: () => revealItemInDir(opts.track!.path) });
+  return items;
+}
+
+/** An artist's menu, wherever the artist is shown. `open` goes to their page. */
+export function artistMenu(name: string, from: FindFrom, open?: () => void): MenuItem[] {
+  const items: MenuItem[] = [];
+  if (open) items.push({ label: 'Go to artist', action: open }, { separator: true });
+  items.push({ label: 'Find in', submenu: findIn(name, 'artists', { from }) });
   return items;
 }
 
@@ -115,9 +132,16 @@ function upgradeSources(): string[] {
   return ['qobuz', 'tidal'].filter((id) => app.addon(id)?.enabled).map((id) => app.addon(id)!.manifest.name);
 }
 
-export async function upgradeAlbum(albumId: string, opts: Parameters<typeof api.libraryUpgrade>[1] = {}) {
+export async function upgradeAlbum(albumId: string | null, opts: Parameters<typeof api.libraryUpgrade>[1] = {}) {
   try { app.notify(await api.libraryUpgrade(albumId, opts)); }
   catch (e) { app.notify(String(e).split('\n')[0]); }
+}
+
+function trackUpgradeItems(tracks: Track[]): MenuItem[] {
+  const from = upgradeSources();
+  if (!from.length) return [];
+  const what = tracks.length === 1 ? `“${tracks[0].title}”` : `${tracks.length} songs`;
+  return [{ label: tracks.length === 1 ? `Upgrade from ${from.join(' or ')}` : `Upgrade ${tracks.length} songs from ${from.join(' or ')}`, action: () => { app.notify(`Looking for ${what} on ${from.join(' and ')}…`); upgradeAlbum(null, { trackIds: tracks.map((t) => t.id) }); } }];
 }
 
 function upgradeItems(a: Album): MenuItem[] {
@@ -137,7 +161,8 @@ export function albumMenu(a: Album): MenuItem[] {
     { label: 'Go to album', action: () => app.navigate({ page: 'album', id: a.id }) },
     { label: 'Go to artist', action: () => app.navigate({ page: 'artist', name: a.artist }) },
     { separator: true },
-    { label: 'Find in', submenu: [...findIn(`${a.artist} ${a.title}`, 'albums'), { separator: true }, { label: `${a.artist} on YouTube Music`, action: () => app.navigate({ page: 'yt', q: a.artist, tab: 'artists' }) }] },
+    { label: 'Find in', submenu: findIn(`${a.artist} ${a.title}`, 'albums') },
+    { label: `Find ${a.artist} in`, submenu: findIn(a.artist, 'artists') },
     { separator: true },
     { label: 'Find album art…', action: () => (app.dialog = { kind: 'art', album: a }) },
     { label: 'Edit album info…', action: async () => (app.dialog = { kind: 'tags', tracks: await albumTracks(a), auto: false }) },
@@ -182,6 +207,7 @@ export function ytSongMenu(t: YtTrack, list: YtTrack[], index: number, albumArti
   if (t.albumId) items.push({ label: 'Go to album', action: () => app.navigate({ page: 'ytAlbum', id: t.albumId }) });
   const artist = t.artists.find((a) => a.id);
   if (artist) items.push({ label: 'Go to artist', action: () => app.navigate({ page: 'ytArtist', id: artist.id }) });
+  items.push({ label: 'Find in', submenu: findIn(`${joinArtists(t.artists)} ${t.title}`, 'songs', { from: 'yt' }) });
   items.push(...linkItems(ytWatchUrl(t.videoId), 'Open on music.youtube.com'));
   return items;
 }
@@ -193,6 +219,7 @@ export function ytAlbumMenu(a: YtAlbum): MenuItem[] {
   ];
   const artist = a.artists.find((x) => x.id);
   if (artist) items.push({ label: `Go to ${joinArtists(a.artists)}`, action: () => app.navigate({ page: 'ytArtist', id: artist.id }) });
-  items.push({ separator: true }, ...linkItems(ytBrowseUrl(a.browseId), 'Open on music.youtube.com'));
+  items.push({ separator: true }, { label: 'Find in', submenu: findIn(`${joinArtists(a.artists)} ${a.title}`, 'albums', { from: 'yt' }) });
+  items.push(...linkItems(ytBrowseUrl(a.browseId), 'Open on music.youtube.com'));
   return items;
 }

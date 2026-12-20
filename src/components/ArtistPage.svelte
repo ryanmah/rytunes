@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artistMenu } from '../lib/menus';
   import { Play, Shuffle } from 'lucide-svelte';
   import { api, type Album, type ArtistSummary, type Track } from '../lib/api';
   import { app } from '../lib/app.svelte';
@@ -38,7 +39,7 @@
       <div class="art"><Cover albumId={artist.coverAlbumId} radius={999} /></div>
       <div>
         <div class="overline">Artist</div>
-        <h1>{artist.name}</h1>
+        <h1 oncontextmenu={(e) => app.openMenu(e, artistMenu(artist!.name, 'library'))}>{artist.name}</h1>
         <div class="count">
           {albums.length} {albums.length === 1 ? 'album' : 'albums'}{appearsOn.length ? ` · appears on ${appearsOn.length} more` : ''} · {artist.trackCount} tracks in your collection
         </div>

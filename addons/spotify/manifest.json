@@ -2,7 +2,7 @@
   "id": "spotify",
   "name": "Spotify",
   "description": "Your Spotify playlists, saved albums and liked songs, played and downloaded through YouTube Music.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "protocol": 2,
   "icon": "lucide:audio-lines",
   "searchHint": "Search Spotify",

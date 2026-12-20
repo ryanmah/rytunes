@@ -5,7 +5,7 @@
   import { addonIcon, addonIconUrl } from '../lib/addonIcons';
   import { api, joinArtists, type LibrarySearch, type YtAlbum, type Station, type AddonPage, type PodcastResult, type Podcast as Pod } from '../lib/api';
   import { app } from '../lib/app.svelte';
-  import { downloadAlbum, ytAlbumMenu } from '../lib/menus';
+  import { downloadAlbum, ytAlbumMenu, artistMenu } from '../lib/menus';
   import Cover from './Cover.svelte';
   import AlbumGrid from './AlbumGrid.svelte';
   import TrackTable from './TrackTable.svelte';
@@ -166,7 +166,7 @@
       {#if lib.artists.length}
         <div class="artists">
           {#each lib.artists as a (a.name)}
-            <button class="artist" onclick={() => app.navigate({ page: 'artist', name: a.name })}>
+            <button class="artist" onclick={() => app.navigate({ page: 'artist', name: a.name })} oncontextmenu={(e) => app.openMenu(e, artistMenu(a.name, 'library', () => app.navigate({ page: 'artist', name: a.name })))}>
               <Cover albumId={a.coverAlbumId} radius={999} />
               <span class="t">{a.name}</span>
               <span class="m">{a.albumCount} {a.albumCount === 1 ? 'album' : 'albums'}</span>
@@ -221,7 +221,7 @@
         <h3>Artists</h3>
         <div class="artists">
           {#each yt.artists.slice(0, 10) as a (a.browseId)}
-            <button class="artist" onclick={() => app.navigate({ page: 'ytArtist', id: a.browseId })}>
+            <button class="artist" onclick={() => app.navigate({ page: 'ytArtist', id: a.browseId })} oncontextmenu={(e) => app.openMenu(e, artistMenu(a.name, 'yt', () => app.navigate({ page: 'ytArtist', id: a.browseId })))}>
               <Cover url={a.thumbnail} radius={999} />
               <span class="t">{a.name}</span>
               <span class="m">YouTube Music</span>

@@ -2,7 +2,7 @@
   import { Play, Shuffle, PanelLeft, Search, User } from 'lucide-svelte';
   import { api, fmtLong, type Album, type ArtistSummary, type Track } from '../lib/api';
   import { app } from '../lib/app.svelte';
-  import { albumMenu } from '../lib/menus';
+  import { albumMenu, artistMenu } from '../lib/menus';
   import { artistTracks } from '../lib/artist';
   import Cover from './Cover.svelte';
   import AlbumGrid from './AlbumGrid.svelte';
@@ -64,7 +64,8 @@
         </button>
         {#each shownArtists as a (a.name)}
           <button class="artist" class:sel={name === a.name} onclick={() => select(a.name)}
-                  ondblclick={() => app.navigate({ page: 'artist', name: a.name })}>
+                  ondblclick={() => app.navigate({ page: 'artist', name: a.name })}
+                  oncontextmenu={(e) => app.openMenu(e, artistMenu(a.name, 'library', () => app.navigate({ page: 'artist', name: a.name })))}>
             <span class="avatar"><Cover albumId={a.coverAlbumId} radius={20} /></span>
             <span class="text"><span class="n">{a.name}</span><span class="c">{a.albumCount} {a.albumCount === 1 ? 'album' : 'albums'}</span></span>
           </button>
@@ -77,7 +78,7 @@
     <div class="head">
       <button class="icon-btn panel" title={listOpen ? 'Hide artist list' : 'Show artist list'} onclick={() => (listOpen = !listOpen)}><PanelLeft size={18} /></button>
       <div class="title">
-        <h1>{current?.name ?? 'All artists'}</h1>
+        <h1 oncontextmenu={(e) => current && app.openMenu(e, artistMenu(current.name, 'library'))}>{current?.name ?? 'All artists'}</h1>
         <div class="count">
           {#if current}{current.albumCount} {current.albumCount === 1 ? 'album' : 'albums'} · {current.trackCount} songs · {fmtLong(current.durationMs)}
           {:else}{artists.length} artists · {totals.albums} albums · {totals.tracks} songs{/if}
