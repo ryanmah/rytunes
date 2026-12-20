@@ -36,15 +36,30 @@
   }
   $effect(() => {
     refresh();
-    const t = setInterval(() => api.deviceDrives().then((d) => (drives = d)), 4000); // notice plugging in
+    const t = setInterval(() => { const asked = Date.now(); api.deviceDrives().then((d) => {
+      // Ignore a look that started before the last save gave the device its id.
+      if (asked < savedAt) return;
+      drives = d;
+      // Another player took this one's place (same drive letter): let go of it.
+      if (cfg?.id && d.some((x) => x.mount === cfg!.root && x.deviceId !== cfg!.id)) { cfg = null; plan = null; }
+    }); }, 4000); // notice plugging in
     return () => clearInterval(t);
   });
 
-  const defaults = (root: string, name: string): DeviceConfig => ({
-    root, name, musicDir: 'Music', mode: 'all', playlists: [], deleteRemoved: true, writePlaylists: true, podcasts: true, ipodDatabase: true, lastSync: 0,
+  const defaults = (root: string, name: string, id = ''): DeviceConfig => ({
+    id, root, name, musicDir: 'Music', mode: 'all', playlists: [], deleteRemoved: true, writePlaylists: true, podcasts: true, ipodDatabase: true, lastSync: 0,
   });
-  function select(root: string, name: string) {
-    cfg = saved.find((d) => d.root === root) ?? defaults(root, name);
+  // Devices are known by the id ryTunes leaves on them, so two players that
+  // both mount as F: keep their own settings. Older settings have no id and
+  // go by where the device was mounted.
+  const savedFor = (d: Drive) => (d.deviceId ? saved.find((s) => s.id === d.deviceId) : undefined) ?? saved.find((s) => !s.id && s.root === d.mount);
+  const isConnected = (s: DeviceConfig) => drives.some((d) => (s.id ? d.deviceId === s.id : !d.deviceId && d.mount === s.root));
+  const isSel = (d: Drive) => !!cfg && (cfg.id ? cfg.id === d.deviceId : cfg.root === d.mount && !d.deviceId);
+  function select(root: string, name: string, id?: string | null) {
+    const d = drives.find((x) => x.mount === root);
+    const known = d ? savedFor(d) : saved.find((s) => (id ? s.id === id : s.root === root));
+    // Same settings, wherever it's mounted today.
+    cfg = known ? { ...known, root: d ? root : known.root } : defaults(root, name, d?.deviceId ?? '');
   }
   async function chooseFolder() {
     const dir = await open({ directory: true, title: 'Choose the player or folder to sync to' });
@@ -54,13 +69,20 @@
 
   // Save settings and re-plan when anything changes.
   let timer = 0;
+  let savedAt = 0;
   $effect(() => {
     if (!cfg) return;
     const c = $state.snapshot(cfg) as DeviceConfig;
     clearTimeout(timer);
     timer = window.setTimeout(async () => {
-      await api.deviceSave(c);
+      let stored: DeviceConfig;
+      try { stored = await api.deviceSave(c); }
+      catch (e) { plan = null; planError = String(e); return; }
+      // The first save gives the device its id.
+      savedAt = Date.now();
+      if (cfg && !cfg.id && stored.id && cfg.root === stored.root) cfg.id = stored.id;
       saved = await api.deviceList();
+      drives = await api.deviceDrives();
       planning = true;
       try { plan = await api.devicePlan(c); planError = null; }
       catch (e) { plan = null; planError = String(e); }
@@ -73,7 +95,7 @@
     if (!app.syncing) untrack(async () => {
       if (!cfg) return;
       saved = await api.deviceList();
-      const fresh = saved.find((d) => d.root === cfg!.root);
+      const fresh = saved.find((d) => (cfg!.id ? d.id === cfg!.id : d.root === cfg!.root));
       cfg = { ...cfg, lastSync: fresh?.lastSync ?? cfg.lastSync };
     });
   });
@@ -84,19 +106,21 @@
   }
   async function sync() {
     if (!cfg) return;
-    app.syncing = { root: cfg.root, progress: null };
+    app.syncing = { root: cfg.root, id: cfg.id, progress: null };
     try { await api.deviceSync($state.snapshot(cfg) as DeviceConfig); }
     catch (e) { app.syncing = null; app.notify(String(e)); }
   }
-  async function forget(root: string) {
-    await api.deviceForget(root);
-    if (cfg?.root === root) cfg = null;
+  async function forget(s: DeviceConfig) {
+    await api.deviceForget(s.root, s.id);
+    if (cfg && (s.id ? cfg.id === s.id : cfg.root === s.root)) cfg = null;
     await refresh();
   }
   const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
   const when = (s: number) => s ? new Date(s * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'never';
   const short = $derived(!!plan && plan.free != null && plan.bytesToCopy - plan.bytesToRemove > plan.free);
-  const mySync = $derived(!!cfg && app.syncing?.root === cfg.root);
+  // The same mount can be a different player later, so match ids too.
+  const sameDevice = (x: { root: string; id?: string } | null | undefined) => !!cfg && !!x && x.root === cfg.root && (x.id ?? '') === cfg.id;
+  const mySync = $derived(sameDevice(app.syncing));
 </script>
 
 <div class="page">
@@ -108,10 +132,10 @@
     <aside>
       <div class="sec overline">Connected <button class="icon-btn" title="Look again" onclick={refresh}><RotateCw size={13} /></button></div>
       {#each drives as d (d.mount)}
-        <button class="dev" class:sel={cfg?.root === d.mount} onclick={() => select(d.mount, d.name)}>
+        <button class="dev" class:sel={isSel(d)} onclick={() => select(d.mount, d.name, d.deviceId)}>
           <span class="ico">{#if ipodAt(d.mount)}<Music2 size={18} />{:else if d.removable}<Usb size={18} />{:else}<HardDrive size={18} />{/if}</span>
           <span class="text">
-            <span class="n">{saved.find((s) => s.root === d.mount)?.name || d.name}</span>
+            <span class="n">{savedFor(d)?.name || d.name}</span>
             <span class="c">{fmtBytes(d.available)} free of {fmtBytes(d.total)}</span>
             <span class="free"><span style:width="{100 - pct(d.available, d.total)}%"></span></span>
           </span>
@@ -119,15 +143,15 @@
       {:else}
         <p class="none">No players or memory cards found. Plug one in, turn on USB storage, or choose a folder.</p>
       {/each}
-      {#if saved.filter((s) => !drives.some((d) => d.mount === s.root)).length}
+      {#if saved.filter((s) => !isConnected(s)).length}
         <div class="sec overline">Set up before</div>
-        {#each saved.filter((s) => !drives.some((d) => d.mount === s.root)) as s (s.root)}
-          <div class="dev off" class:sel={cfg?.root === s.root}>
-            <button class="pick" onclick={() => select(s.root, s.name)}>
+        {#each saved.filter((s) => !isConnected(s)) as s (s.id || s.root)}
+          <div class="dev off" class:sel={!!cfg && (s.id ? cfg.id === s.id : cfg.root === s.root)}>
+            <button class="pick" onclick={() => select(s.root, s.name, s.id)}>
               <span class="ico"><HardDrive size={18} /></span>
               <span class="text"><span class="n">{s.name}</span><span class="c">Last synced {when(s.lastSync)}</span></span>
             </button>
-            <button class="icon-btn" title="Forget this device" onclick={() => forget(s.root)}><X size={14} /></button>
+            <button class="icon-btn" title="Forget this device" onclick={() => forget(s)}><X size={14} /></button>
           </div>
         {/each}
       {/if}
@@ -206,7 +230,7 @@
           <button class="btn-primary sync" disabled={!plan || short || !!app.syncing || (cfg.mode === 'playlists' && !cfg.playlists.length)} onclick={sync}>
             <RotateCw size={16} /> {plan && plan.toCopy === 0 && plan.toRemove === 0 ? 'Up to date: sync again' : 'Sync now'}
           </button>
-          {#if app.syncResult?.root === cfg.root && app.syncResult.report}
+          {#if sameDevice(app.syncResult) && app.syncResult?.report}
             {@const r = app.syncResult.report}
             <p class="result">{r.cancelled ? 'Stopped. ' : 'Done. '}{r.copied} copied, {r.skipped} already there, {r.removed} removed{r.playlists ? `, ${r.playlists} playlists written` : ''}.{r.failed.length ? ` ${r.failed.length} problems: ${r.failed.slice(0, 3).join('; ')}` : ''}</p>
           {/if}

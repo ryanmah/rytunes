@@ -903,20 +903,52 @@ async fn device_list(state: State<'_, AppState>) -> Res<Vec<sync::DeviceConfig>>
     Ok(device_configs(&state))
 }
 
-/// Saves a device's settings (keyed by its folder).
+/// Saves a device's settings, keyed by the id file on the device (made on
+/// first save), so players that mount at the same place keep their own.
+/// Returns the settings with their id.
 #[tauri::command]
-async fn device_save(state: State<'_, AppState>, config: sync::DeviceConfig) -> Res<()> {
+async fn device_save(state: State<'_, AppState>, mut config: sync::DeviceConfig) -> Res<sync::DeviceConfig> {
+    let here = sync::device_id(Path::new(&config.root));
+    if config.id.is_empty() {
+        config.id = sync::ensure_device_id(Path::new(&config.root)).unwrap_or_default();
+    } else if here.as_ref().is_some_and(|h| *h != config.id) {
+        return Err(format!("A different device is plugged in at {} now.", config.root));
+    }
     let mut all = device_configs(&state);
-    all.retain(|d| d.root != config.root);
-    all.push(config);
+    // This device's old entry, and settings from before ids at the same place.
+    all.retain(|d| !(same_device(d, &config) || (d.id.is_empty() && d.root == config.root)));
+    all.push(config.clone());
     let json = serde_json::to_string(&all).map_err(err)?;
-    state.library.lock().set_setting(DEVICES_KEY, &json).map_err(err)
+    state.library.lock().set_setting(DEVICES_KEY, &json).map_err(err)?;
+    Ok(config)
+}
+
+fn same_device(a: &sync::DeviceConfig, b: &sync::DeviceConfig) -> bool {
+    if a.id.is_empty() || b.id.is_empty() {
+        a.id.is_empty() && b.id.is_empty() && a.root == b.root
+    } else {
+        a.id == b.id
+    }
+}
+
+/// Refuses to plan or sync one device's settings onto another that has taken
+/// its place (two players that both mount as F:).
+fn check_device(config: &sync::DeviceConfig) -> Res<()> {
+    if config.id.is_empty() {
+        return Ok(());
+    }
+    match sync::device_id(Path::new(&config.root)) {
+        Some(id) if id == config.id => Ok(()),
+        _ if !Path::new(&config.root).exists() => Err(format!("{} isn't plugged in.", config.name)),
+        _ => Err(format!("A different device is plugged in at {}. Choose it in the list to set it up.", config.root)),
+    }
 }
 
 #[tauri::command]
-async fn device_forget(state: State<'_, AppState>, root: String) -> Res<()> {
+async fn device_forget(state: State<'_, AppState>, root: String, id: Option<String>) -> Res<()> {
     let mut all = device_configs(&state);
-    all.retain(|d| d.root != root);
+    let id = id.unwrap_or_default();
+    all.retain(|d| if id.is_empty() { !(d.id.is_empty() && d.root == root) } else { d.id != id });
     let json = serde_json::to_string(&all).map_err(err)?;
     state.library.lock().set_setting(DEVICES_KEY, &json).map_err(err)
 }
@@ -924,11 +956,14 @@ async fn device_forget(state: State<'_, AppState>, root: String) -> Res<()> {
 /// What a sync would copy and remove, without doing it.
 #[tauri::command]
 async fn device_plan(state: State<'_, AppState>, config: sync::DeviceConfig) -> Res<sync::Plan> {
+    check_device(&config)?;
+    // Before taking the library lock: current_folder takes it too.
+    let root = current_folder(&state);
     let lib = state.library.lock();
     if ipod_sync(&lib, &config) {
         return ipod::plan(&lib, &config).map_err(|e| format!("{e:#}"));
     }
-    let root = current_folder(&state).ok_or("Choose your music folder in Settings first.")?;
+    let root = root.ok_or("Choose your music folder in Settings first.")?;
     sync::plan(&lib, &config, Path::new(&root)).map_err(|e| format!("{e:#}"))
 }
 
@@ -941,6 +976,8 @@ fn ipod_sync(lib: &Library, config: &sync::DeviceConfig) -> bool {
 #[serde(rename_all = "camelCase")]
 struct SyncDone {
     root: String,
+    /// The device's id, as the same mount can be a different player later.
+    id: String,
     report: Option<sync::Report>,
     error: Option<String>,
 }
@@ -948,6 +985,7 @@ struct SyncDone {
 /// Syncs in the background; progress arrives as `sync-progress`, the result as `sync-done`.
 #[tauri::command]
 async fn device_sync(app: AppHandle, state: State<'_, AppState>, config: sync::DeviceConfig) -> Res<()> {
+    check_device(&config)?;
     if state.syncing.swap(true, Ordering::SeqCst) {
         return Err("A sync is already running.".into());
     }
@@ -977,15 +1015,15 @@ async fn device_sync(app: AppHandle, state: State<'_, AppState>, config: sync::D
                 // Remember when it last synced.
                 let state = app.state::<AppState>();
                 let mut all = device_configs(&state);
-                if let Some(d) = all.iter_mut().find(|d| d.root == config.root) {
+                if let Some(d) = all.iter_mut().find(|d| same_device(d, &config)) {
                     d.last_sync = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
                 }
                 if let Ok(json) = serde_json::to_string(&all) {
                     let _ = state.library.lock().set_setting(DEVICES_KEY, &json);
                 }
-                SyncDone { root: config.root.clone(), report: Some(r), error: None }
+                SyncDone { root: config.root.clone(), id: config.id.clone(), report: Some(r), error: None }
             }
-            Err(e) => SyncDone { root: config.root.clone(), report: None, error: Some(format!("{e:#}")) },
+            Err(e) => SyncDone { root: config.root.clone(), id: config.id.clone(), report: None, error: Some(format!("{e:#}")) },
         };
         let _ = app.emit("sync-done", done);
     });

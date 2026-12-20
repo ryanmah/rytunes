@@ -102,10 +102,10 @@ export interface PodcastDownloadEvent { id: number; done: number; total: number;
 export interface PodcastResult { title: string; author: string; image: string; feedUrl: string; genre: string }
 
 // ---- Devices ------------------------------------------------------------------------
-export interface Drive { name: string; mount: string; total: number; available: number; removable: boolean }
+export interface Drive { name: string; mount: string; total: number; available: number; removable: boolean; deviceId: string | null }
 export interface DeviceConfig {
   root: string; name: string; musicDir: string; mode: 'all' | 'playlists'; playlists: number[];
-  deleteRemoved: boolean; writePlaylists: boolean; podcasts: boolean; ipodDatabase: boolean; lastSync: number;
+  deleteRemoved: boolean; writePlaylists: boolean; podcasts: boolean; ipodDatabase: boolean; lastSync: number; id: string;
 }
 export interface SyncPlan { tracks: number; bytesTotal: number; toCopy: number; bytesToCopy: number; toRemove: number; bytesToRemove: number; free: number | null; playlists: number; episodes: number }
 export interface SyncProgress { done: number; total: number; bytesDone: number; bytesTotal: number; current: string }
@@ -251,8 +251,8 @@ export const api = {
   podcastDownloads: () => invoke<{ episodes: PodcastEpisode[]; queued: number[]; bytes: number }>('podcast_downloads'),
   deviceDrives: () => invoke<Drive[]>('device_drives'),
   deviceList: () => invoke<DeviceConfig[]>('device_list'),
-  deviceSave: (config: DeviceConfig) => invoke<void>('device_save', { config }),
-  deviceForget: (root: string) => invoke<void>('device_forget', { root }),
+  deviceSave: (config: DeviceConfig) => invoke<DeviceConfig>('device_save', { config }),
+  deviceForget: (root: string, id: string) => invoke<void>('device_forget', { root, id }),
   devicePlan: (config: DeviceConfig) => invoke<SyncPlan>('device_plan', { config }),
   deviceSync: (config: DeviceConfig) => invoke<void>('device_sync', { config }),
   deviceCancel: () => invoke<void>('device_cancel'),
@@ -305,7 +305,7 @@ export const events = {
   ytDownloads: (f: (items: DlItem[]) => void) => listen<DlItem[]>('yt-downloads', (e) => f(e.payload)),
   playerLoading: (f: (percent: number) => void) => listen<number>('player-loading', (e) => f(e.payload)),
   syncProgress: (f: (p: SyncProgress) => void) => listen<SyncProgress>('sync-progress', (e) => f(e.payload)),
-  syncDone: (f: (d: { root: string; report: SyncReport | null; error: string | null }) => void) => listen<{ root: string; report: SyncReport | null; error: string | null }>('sync-done', (e) => f(e.payload)),
+  syncDone: (f: (d: { root: string; id?: string; report: SyncReport | null; error: string | null }) => void) => listen<{ root: string; id?: string; report: SyncReport | null; error: string | null }>('sync-done', (e) => f(e.payload)),
   libraryChanged: (f: () => void) => listen('library-changed', () => f()),
   podcastDownload: (f: (e: PodcastDownloadEvent) => void) => listen<PodcastDownloadEvent>('podcast-download', (e) => f(e.payload)),
   podcastsChanged: (f: () => void) => listen('podcasts-changed', () => f()),

@@ -19,6 +19,10 @@ const SIDECAR_IMAGES: &[&str] = &["cover.jpg", "cover.png", "folder.jpg", "folde
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DeviceConfig {
+    /// The device's own id, kept in a small file on it (`.rytunes-device`),
+    /// so two players that mount at the same place (both F:) keep their own
+    /// settings. Empty for settings saved before ids, or a read-only device.
+    pub id: String,
     /// Where the device is mounted (or any folder the person picked).
     pub root: String,
     pub name: String,
@@ -41,6 +45,7 @@ pub struct DeviceConfig {
 impl Default for DeviceConfig {
     fn default() -> Self {
         Self {
+            id: String::new(),
             root: String::new(),
             name: String::new(),
             music_dir: "Music".into(),
@@ -63,6 +68,36 @@ pub struct Drive {
     pub total: u64,
     pub available: u64,
     pub removable: bool,
+    /// The id ryTunes left on it, if it has synced before.
+    pub device_id: Option<String>,
+}
+
+pub const ID_FILE: &str = ".rytunes-device";
+
+/// The id ryTunes left on a device or folder.
+pub fn device_id(root: &Path) -> Option<String> {
+    let id = std::fs::read_to_string(root.join(ID_FILE)).ok()?;
+    let id = id.trim();
+    (id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit())).then(|| id.to_lowercase())
+}
+
+/// Gives a device an id (once); None if it can't be written to.
+pub fn ensure_device_id(root: &Path) -> Option<String> {
+    if let Some(id) = device_id(root) {
+        return Some(id);
+    }
+    if !root.is_dir() {
+        return None;
+    }
+    let id: String = (0..16).map(|_| format!("{:02x}", rand::random::<u8>())).collect();
+    let path = root.join(ID_FILE);
+    std::fs::write(&path, format!("{id}\n")).ok()?;
+    #[cfg(windows)]
+    {
+        // Hidden, like the device's other system files.
+        let _ = std::process::Command::new("attrib").arg("+h").arg(&path).status();
+    }
+    Some(id)
 }
 
 /// Mounted drives, removable ones first (internal system disks are left out).
@@ -87,6 +122,7 @@ pub fn drives() -> Vec<Drive> {
             total: d.total_space(),
             available: d.available_space(),
             removable: d.is_removable(),
+            device_id: device_id(d.mount_point()),
         })
         .collect();
     out.sort_by_key(|d| (!d.removable, d.mount.clone()));

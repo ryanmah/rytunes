@@ -99,8 +99,8 @@ class AppStore {
   }
   queueOpen = $state(false);
   /** Device sync in progress (root of the device being synced) and the last result. */
-  syncing = $state<{ root: string; progress: SyncProgress | null } | null>(null);
-  syncResult = $state<{ root: string; report: SyncReport | null; error: string | null } | null>(null);
+  syncing = $state<{ root: string; id?: string; progress: SyncProgress | null } | null>(null);
+  syncResult = $state<{ root: string; id?: string; report: SyncReport | null; error: string | null } | null>(null);
   /** Download progress while an NTS episode is being fetched before it plays. */
   loadingPercent = $state<number | null>(null);
   /** Pinned NTS shows (shortcuts at the top of Radio). */
