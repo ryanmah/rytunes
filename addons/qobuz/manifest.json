@@ -2,7 +2,7 @@
   "id": "qobuz",
   "name": "Qobuz",
   "description": "Stream Qobuz in hi-res with your subscription: search, favourites, playlists and purchases, and download albums and songs into your library as FLAC.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "protocol": 2,
   "icon": "lucide:disc",
   "searchHint": "Search Qobuz",
@@ -16,19 +16,6 @@
     "play.qobuz.com"
   ],
   "settings": [
-    {
-      "key": "email",
-      "label": "Email",
-      "type": "text",
-      "placeholder": "Your Qobuz account email"
-    },
-    {
-      "key": "password",
-      "label": "Password",
-      "type": "password",
-      "placeholder": "Your Qobuz password",
-      "help": "Used once to sign in, then forgotten: ryTunes keeps only Qobuz's session token."
-    },
     {
       "key": "quality",
       "label": "Quality",
@@ -62,6 +49,13 @@
       "label": "App secret (optional)",
       "type": "password",
       "placeholder": "Leave empty to use the Qobuz web player's"
+    },
+    {
+      "key": "token",
+      "label": "Session token (optional)",
+      "type": "password",
+      "placeholder": "Leave empty to sign in through qobuz.com",
+      "help": "Only if signing in through the browser doesn't work: sign in at play.qobuz.com, then copy userAuthToken from the localuser entry in the browser's developer tools (Application, Local Storage). Used once, then forgotten."
     }
   ],
   "actions": [
@@ -74,7 +68,7 @@
       "label": "Sign out"
     }
   ],
-  "help": "Needs a paid Qobuz subscription for full-length streams. Qobuz only gives official API keys to partners, so like Strawberry and qobuz-dl this addon uses the keys of Qobuz's own web player. That's unofficial: it can stop working if Qobuz changes them.",
+  "help": "Sign in opens qobuz.com in your browser. Needs a paid Qobuz subscription for full-length streams. Qobuz only gives official API keys to partners, so like Strawberry and qobuz-dl this addon uses the keys of Qobuz's own web player. That's unofficial: it can stop working if Qobuz changes them.",
   "links": [
     {
       "label": "Qobuz account",

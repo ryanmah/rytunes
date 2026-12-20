@@ -34,14 +34,20 @@ function scrapeCredentials() {
     if (parts[tz]) parts[tz].push(x[2], x[3]);
   }
   const secrets = order.map((tz) => { const j = parts[tz].join(""); return host.unbase64(j.slice(0, j.length - 44)); }).filter(Boolean);
-  return { appId: app[1], secrets };
+  // The key Qobuz's sign-in page needs to hand back a session.
+  let privateKey = "";
+  for (const re of [/privateKey:\s*"([A-Za-z0-9+\/=_-]{6,128})"/, /private_key:\s*"([A-Za-z0-9+\/=_-]{6,128})"/, /oauthKey:\s*"([A-Za-z0-9+\/=_-]{6,128})"/, /clientSecret:\s*"([A-Za-z0-9+\/=_-]{6,128})"/]) {
+    const k = bundle.match(re);
+    if (k) { privateKey = k[1]; break; }
+  }
+  return { appId: app[1], secrets, privateKey };
 }
 
 function app() {
   const s = host.settings();
-  if ((s.appId || "").trim() && (s.appSecret || "").trim()) return { appId: s.appId.trim(), secret: s.appSecret.trim() };
+  if ((s.appId || "").trim() && (s.appSecret || "").trim()) return { appId: s.appId.trim(), secret: s.appSecret.trim(), privateKey: "" };
   let c = host.storage.get("app");
-  if (!c || !c.appId) {
+  if (!c || !c.appId || c.privateKey === undefined) {
     c = scrapeCredentials();
     host.storage.set("app", c);
   }
@@ -56,7 +62,8 @@ function call(endpoint, params, opts) {
   const headers = { "X-App-Id": a.appId };
   const token = host.storage.get("token");
   if (token) headers["X-User-Auth-Token"] = token;
-  const r = host.http({ url: API + endpoint, query: Object.fromEntries(Object.entries(params || {}).map(([k, v]) => [k, String(v)])), headers });
+  const fields = Object.fromEntries(Object.entries(params || {}).map(([k, v]) => [k, String(v)]));
+  const r = opts.post ? host.http({ url: API + endpoint, method: "POST", form: fields, headers }) : host.http({ url: API + endpoint, query: fields, headers });
   const j = safeJson(r.body);
   if (r.status === 401 && endpoint !== "user/login") {
     host.storage.remove("token");
@@ -91,26 +98,62 @@ function secret() {
 
 // ---- Sign-in ---------------------------------------------------------------
 
-function signIn() {
-  const s = host.settings();
-  if (!s.email || !s.password) throw new Error("Enter your Qobuz email and password in Settings first.");
-  host.storage.remove("token");
-  host.storage.remove("secret");
-  host.storage.remove("app");
-  const a = app();
-  const r = call("user/login", { email: s.email, password: host.md5(s.password), app_id: a.appId }, { raw: true });
-  if (r.status === 401) throw new Error("Qobuz didn't accept that email and password.");
-  if (r.status === 400) throw new Error("Qobuz refused the app id; enter your own in Settings if you have one.");
-  if (r.status >= 300 || !r.json.user_auth_token) throw new Error(r.json.message || `Qobuz sign-in failed (${r.status}).`);
-  host.storage.set("token", r.json.user_auth_token);
-  const u = r.json.user || {};
+// Qobuz stopped accepting email and password from other apps in 2026, so
+// sign-in goes through its own page in the browser, which redirects back to
+// ryTunes with a one-time code (the flow qobuz-dl and others now use).
+const PORT = 43051;
+
+function finishSignIn(token) {
+  host.storage.set("token", token);
+  const r = call("user/login", { extra: "partner" }, { raw: true, post: true });
+  if (r.status >= 300 || !r.json.user) {
+    host.storage.remove("token");
+    throw new Error(r.status === 401 ? "Qobuz didn't accept that session. Try signing in again." : r.json.message || `Qobuz sign-in failed (${r.status}).`);
+  }
+  if (r.json.user_auth_token) host.storage.set("token", r.json.user_auth_token);
+  const u = r.json.user;
   const params = (u.credential && u.credential.parameters) || null;
-  host.storage.set("user", { name: u.display_name || u.login || s.email, plan: params ? params.short_label || "" : "" });
-  // The token is all ryTunes needs from now on.
-  host.forgetSetting("password");
+  host.storage.set("user", { name: u.display_name || u.login || "", plan: params ? params.short_label || "" : "" });
   if (!params) return { message: "Signed in, but this Qobuz account has no streaming subscription: only 30-second previews will play." };
   secret();
-  return { message: `Signed in to Qobuz as ${u.display_name || s.email}` };
+  return { message: `Signed in to Qobuz${u.display_name ? ` as ${u.display_name}` : ""}` };
+}
+
+// Trades the code from the redirect for a session token. Qobuz has taken it
+// as "code" or "code_autorisation", by GET or POST, so try each.
+function exchange(code, a) {
+  let last = "";
+  for (const post of [false, true]) {
+    for (const name of ["code", "code_autorisation"]) {
+      const q = { [name]: code, app_id: a.appId };
+      if (a.privateKey) q.private_key = a.privateKey;
+      const r = call("oauth/callback", q, { raw: true, post });
+      if (r.status < 300 && r.json.token) return r.json.token;
+      if (r.status < 300 && r.json.user_auth_token) return r.json.user_auth_token;
+      last = r.json.message || `Qobuz error ${r.status}`;
+    }
+  }
+  throw new Error(`Qobuz didn't finish the sign-in (${last}). Try again, or paste a session token in Settings.`);
+}
+
+function signIn() {
+  const s = host.settings();
+  ["token", "secret", "app", "user"].forEach((k) => host.storage.remove(k));
+  // Advanced: a token copied from the web player.
+  const pasted = (s.token || "").trim();
+  if (pasted) {
+    // Used once either way, so a stale token can't block the browser sign-in.
+    host.forgetSetting("token");
+    return finishSignIn(pasted);
+  }
+  const a = app();
+  const back = host.oauth({ url: `https://www.qobuz.com/signin/oauth?ext_app_id=${a.appId}&redirect_url=${encodeURIComponent(`http://localhost:${PORT}`)}`, port: PORT });
+  if (back.error) throw new Error("Qobuz sign-in was cancelled.");
+  const token = back.user_auth_token || back.token;
+  const code = back.code_autorisation || back.code;
+  if (token) return finishSignIn(token);
+  if (!code) throw new Error("Qobuz's sign-in page didn't send ryTunes a code. Try again, or paste a session token in Settings.");
+  return finishSignIn(exchange(code, a));
 }
 
 function signOut() {
