@@ -56,6 +56,12 @@ export type DlStatus = 'queued' | 'downloading' | 'done' | 'skipped' | 'failed';
 export interface DlItem {
   videoId: string; title: string; artist: string; album: string; thumbnail: string;
   status: DlStatus; progress: number; error: string | null; path: string | null;
+  /** Where it's from when it isn't YouTube Music ("Qobuz", "Qobuz upgrade"). */
+  source?: string;
+  /** What a finished entry says instead of Added / Had it ("Upgraded"). */
+  note?: string;
+  /** A line under the title once finished ("128 kbps → 24-bit/96 kHz"). */
+  detail?: string;
 }
 export interface YtSettings {
   format: 'm4a' | 'opus' | 'mp3'; cookiesFromBrowser: string; ytdlpPath: string; downloadDir: string;

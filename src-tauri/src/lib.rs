@@ -43,7 +43,7 @@ use covers::{CoverCache, Palette};
 use library::{Album, ArtistSummary, Library, Lyrics, Playlist, ScanReport, SmartKind, Stats, Track, TrackDetails};
 use player::{Command, Player, PlayerState, Repeat, Resolved};
 use youtube::client::{Client as YtClient, SearchResults};
-use youtube::download::{DlItem, Downloader, Host, YtSettings};
+use youtube::download::{DlItem, DlStatus, Downloader, Host, YtSettings};
 use youtube::parser::{join_artists, YtAlbum, YtArtistPage, YtTrack};
 use youtube::ytdlp;
 
@@ -270,7 +270,7 @@ fn resolve_track(app: &AppHandle, cache: &Path, t: &Track) -> Result<Resolved, S
             let headers: HashMap<String, String> = serde_json::from_value(v["headers"].clone()).unwrap_or_default();
             let out = dir.join(format!("{}.flac", &key[..20]));
             let started = std::time::Instant::now();
-            dash::fetch_flac(&segs, &headers, &out).map_err(|e| format!("Couldn't get this song from {}: {e:#}", m.name))?;
+            dash::fetch_flac(&segs, &headers, &out, &|_| {}).map_err(|e| format!("Couldn't get this song from {}: {e:#}", m.name))?;
             log::info!("{}: {} segments in {:?}", m.name, segs.len(), started.elapsed());
             return Ok(Resolved::File(out.to_string_lossy().into()));
         }
@@ -841,13 +841,26 @@ async fn import_paths(app: AppHandle, state: State<'_, AppState>, paths: Vec<Str
 }
 
 #[tauri::command]
-async fn yt_retry(state: State<'_, AppState>, video_ids: Vec<String>) -> Res<usize> {
-    state.downloader.retry(Some(&video_ids)).map_err(|e| format!("{e:#}"))
+async fn yt_retry(app: AppHandle, state: State<'_, AppState>, video_ids: Vec<String>) -> Res<usize> {
+    // Addon songs (ids "addon:…" and "upgrade:…") retry through their addon.
+    let (addon, yt): (Vec<String>, Vec<String>) = video_ids.into_iter().partition(|id| id.starts_with("addon:") || id.starts_with("upgrade:"));
+    let n = if addon.is_empty() { 0 } else { retry_addon_failed(&app, Some(&addon)) };
+    if yt.is_empty() {
+        return Ok(n);
+    }
+    state.downloader.retry(Some(&yt)).map(|m| m + n).map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
-async fn yt_retry_failed(state: State<'_, AppState>) -> Res<usize> {
-    state.downloader.retry(None).map_err(|e| format!("{e:#}"))
+async fn yt_retry_failed(app: AppHandle, state: State<'_, AppState>) -> Res<usize> {
+    // Streaming addons' songs first: YouTube Music's retry can fail outright
+    // (no yt-dlp) without stopping them.
+    let addon = retry_addon_failed(&app, None);
+    match state.downloader.retry(None) {
+        Ok(n) => Ok(n + addon),
+        Err(_) if addon > 0 => Ok(addon),
+        Err(e) => Err(format!("{e:#}")),
+    }
 }
 
 #[tauri::command]
@@ -2070,13 +2083,13 @@ async fn addon_download(app: AppHandle, state: State<'_, AppState>, addon: Strin
 }
 
 /// Downloads one of an addon's songs to `stem`.<ext>; returns the file.
-fn fetch_addon_audio(m: &addons::Manifest, i: &addons::Item, stem: &Path, client: &reqwest::blocking::Client) -> Result<PathBuf, String> {
+fn fetch_addon_audio(m: &addons::Manifest, i: &addons::Item, stem: &Path, client: &reqwest::blocking::Client, progress: &(dyn Fn(u8) + Sync)) -> Result<PathBuf, String> {
     let id = &i.play.as_ref().ok_or("no audio")?.url;
     let v = addons::script::call(m, "resolve", vec![serde_json::json!(id), serde_json::json!("download")], std::time::Duration::from_secs(120)).map_err(|e| format!("{e:#}"))?;
     if let Some(segs) = segments(&v) {
         let headers: HashMap<String, String> = serde_json::from_value(v["headers"].clone()).unwrap_or_default();
         let file = stem.with_extension("flac");
-        dash::fetch_flac(&segs, &headers, &file).map_err(|e| format!("{e:#}"))?;
+        dash::fetch_flac(&segs, &headers, &file, progress).map_err(|e| format!("{e:#}"))?;
         return Ok(file);
     }
     let url = v["url"].as_str().ok_or("The addon gave no download address.")?;
@@ -2086,9 +2099,92 @@ fn fetch_addon_audio(m: &addons::Manifest, i: &addons::Item, stem: &Path, client
     let ext = v["ext"].as_str().filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric()) && e.len() <= 5).map(str::to_string).unwrap_or_else(|| podcasts::audio_ext(url).to_string());
     let file = stem.with_extension(ext);
     let mut resp = client.get(url).send().and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+    let total = resp.content_length().unwrap_or(0);
     let mut out = std::fs::File::create(&file).map_err(|e| e.to_string())?;
-    std::io::copy(&mut resp, &mut out).map_err(|e| e.to_string())?;
+    let (mut got, mut buf, mut shown) = (0u64, vec![0u8; 64 * 1024], 0u8);
+    loop {
+        let n = std::io::Read::read(&mut resp, &mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        std::io::Write::write_all(&mut out, &buf[..n]).map_err(|e| e.to_string())?;
+        got += n as u64;
+        if total > 0 {
+            let pct = (got * 100 / total).min(99) as u8;
+            if pct != shown {
+                shown = pct;
+                progress(pct);
+            }
+        }
+    }
     Ok(file)
+}
+
+/// The library's copy of an addon song, if it has one: same album (by name
+/// and artist) and the same song on it.
+fn library_copy(state: &AppState, i: &addons::Item) -> Option<library::Track> {
+    let meta = i.meta.as_ref()?;
+    if meta.album.is_empty() {
+        return None;
+    }
+    let album = addon_album_in_library_inner(state, std::slice::from_ref(i))?;
+    let tracks = state.library.lock().album_tracks(&album).ok()?;
+    upgrade::match_tracks(&tracks, std::slice::from_ref(i)).into_iter().next().map(|(t, _)| t)
+}
+
+/// An entry in the Downloads list for a song from an addon.
+fn addon_dl_item(id: String, m: &addons::Manifest, title: &str, artist: &str, album: &str, image: &str, upgrade: bool) -> youtube::download::DlItem {
+    youtube::download::DlItem {
+        video_id: id,
+        title: title.to_string(),
+        artist: artist.to_string(),
+        album: album.to_string(),
+        thumbnail: image.to_string(),
+        status: DlStatus::Queued,
+        progress: 0,
+        error: None,
+        path: None,
+        source: Some(if upgrade { format!("{} upgrade", m.name) } else { m.name.clone() }),
+        note: None,
+        detail: None,
+    }
+}
+
+/// Failed addon downloads and upgrades, kept so Retry can run them again.
+enum AddonRetry {
+    Download(addons::Manifest, addons::Item),
+    Upgrade(addons::Manifest, library::Track, addons::Item),
+}
+static ADDON_RETRY: std::sync::LazyLock<Mutex<HashMap<String, AddonRetry>>> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Runs failed addon downloads and upgrades again; returns how many.
+fn retry_addon_failed(app: &AppHandle, only: Option<&[String]>) -> usize {
+    let state = app.state::<AppState>();
+    let ids: Vec<String> = state.downloader.failed_external().into_iter().filter(|id| only.is_none_or(|o| o.contains(id))).collect();
+    let (mut downloads, mut upgrades): (HashMap<String, (addons::Manifest, Vec<addons::Item>)>, Vec<(addons::Manifest, library::Track, addons::Item)>) = (HashMap::new(), vec![]);
+    {
+        let mut reg = ADDON_RETRY.lock();
+        for id in &ids {
+            match reg.remove(id) {
+                Some(AddonRetry::Download(m, i)) => downloads.entry(m.id.clone()).or_insert_with(|| (m, vec![])).1.push(i),
+                Some(AddonRetry::Upgrade(m, t, i)) => upgrades.push((m, t, i)),
+                None => {}
+            }
+        }
+    }
+    let n = downloads.values().map(|(_, v)| v.len()).sum::<usize>() + upgrades.len();
+    for (_, (m, items)) in downloads {
+        let app = app.clone();
+        std::thread::spawn(move || addon_download_files(&app, &m, items));
+    }
+    if !upgrades.is_empty() && !UPGRADING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            upgrade_files(&app, upgrades);
+            UPGRADING.store(false, std::sync::atomic::Ordering::SeqCst);
+        });
+    }
+    n
 }
 
 /// Fetches songs an addon offers as files, tags them from its details and
@@ -2103,10 +2199,34 @@ fn addon_download_files(app: &AppHandle, m: &addons::Manifest, items: Vec<addons
     let _ = std::fs::create_dir_all(&tmp);
     let client = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(1800)).build().expect("http");
     let (mut done, mut failed) = (0, 0);
+    // Every song shows in the Downloads list, queued, then with its progress.
+    let ids: Vec<String> = items.iter().map(|i| format!("addon:{}:{}", m.id, i.id)).collect();
+    state.downloader.add_external(
+        items
+            .iter()
+            .zip(&ids)
+            .map(|(i, id)| {
+                let meta = i.meta.clone().unwrap_or_default();
+                addon_dl_item(id.clone(), m, &i.title, &meta.artist, &meta.album, &i.image, false)
+            })
+            .collect(),
+    );
     for (n, i) in items.iter().enumerate() {
-        let _ = app.emit("notify", format!("Downloading {} of {} from {}: {}", n + 1, items.len(), m.name, i.title));
-        let r = (|| -> Result<(), String> {
-            let file = fetch_addon_audio(m, i, &tmp.join(n.to_string()), &client)?;
+        let id = &ids[n];
+        // Already in the library: don't add a second copy (Upgrade replaces it).
+        if let Some(have) = library_copy(&state, i) {
+            state.downloader.set(id, |d| {
+                d.status = DlStatus::Skipped;
+                d.progress = 100;
+                d.path = Some(have.path.clone());
+                d.detail = Some("Already in your library; use Upgrade to replace it".into());
+            });
+            continue;
+        }
+        state.downloader.set(id, |d| d.status = DlStatus::Downloading);
+        let r = (|| -> Result<PathBuf, String> {
+            let dl = &state.downloader;
+            let file = fetch_addon_audio(m, i, &tmp.join(n.to_string()), &client, &|p| dl.set(id, |d| d.progress = p))?;
             let meta = i.meta.clone().unwrap_or_default();
             let set = cleanup::TagSet {
                 title: Some(i.title.clone()),
@@ -2133,18 +2253,31 @@ fn addon_download_files(app: &AppHandle, m: &addons::Manifest, items: Vec<addons
                 }
             }
             state.library.lock().import_file(&placed).map_err(|e| e.to_string())?;
-            Ok(())
+            Ok(placed)
         })();
         match r {
-            Ok(()) => done += 1,
+            Ok(placed) => {
+                done += 1;
+                state.downloader.set(id, |d| {
+                    d.status = DlStatus::Done;
+                    d.progress = 100;
+                    d.path = Some(placed.to_string_lossy().to_string());
+                });
+                let _ = app.emit("library-changed", ());
+            }
             Err(e) => {
                 failed += 1;
                 log::warn!("{} download of {} failed: {e}", m.name, i.title);
+                ADDON_RETRY.lock().insert(id.clone(), AddonRetry::Download(m.clone(), i.clone()));
+                state.downloader.set(id, |d| {
+                    d.status = DlStatus::Failed;
+                    d.error = Some(e);
+                });
             }
         }
     }
     let _ = app.emit("library-changed", ());
-    let _ = app.emit("notify", if failed == 0 { format!("Downloaded {done} from {}", m.name) } else { format!("Downloaded {done} from {}; {failed} failed (see the log)", m.name) });
+    let _ = app.emit("notify", if failed == 0 { format!("Downloaded {done} from {}", m.name) } else { format!("Downloaded {done} from {}; {failed} failed (see Downloads)", m.name) });
 }
 
 /// Addons an upgrade looks in, best first.
@@ -2337,17 +2470,28 @@ fn upgrade_files(app: &AppHandle, pairs: Vec<(addons::Manifest, library::Track, 
         }
     }
     let from = names.join(" and ");
+    // Each song shows in the Downloads list while it's checked and replaced.
+    let ids: Vec<String> = pairs.iter().map(|(_, t, _)| format!("upgrade:{}", t.id)).collect();
+    state.downloader.add_external(pairs.iter().zip(&ids).map(|((m, t, i), id)| addon_dl_item(id.clone(), m, &t.title, &t.artist, &t.album, &i.image, true)).collect());
     for (n, (m, old, item)) in pairs.iter().enumerate() {
-        let _ = app.emit("notify", format!("Upgrading {} of {} from {}: {}", n + 1, pairs.len(), m.name, old.title));
+        let id = &ids[n];
+        state.downloader.set(id, |d| d.status = DlStatus::Downloading);
+        let mut quality = String::new();
         let r = (|| -> Result<bool, String> {
             let old_path = PathBuf::from(&old.path);
-            let file = fetch_addon_audio(m, item, &tmp.join(n.to_string()), &client)?;
+            let dl = &state.downloader;
+            let file = fetch_addon_audio(m, item, &tmp.join(n.to_string()), &client, &|p| dl.set(id, |d| d.progress = p))?;
             let (Some(new_q), old_q) = (upgrade::quality(&file), upgrade::quality(&old_path)) else {
                 let _ = std::fs::remove_file(&file);
                 return Err("couldn't read the downloaded file".into());
             };
+            quality = match old_q {
+                Some(q) => format!("{} → {}", q.label(), new_q.label()),
+                None => new_q.label(),
+            };
             if old_q.is_some_and(|q| q >= new_q) {
                 let _ = std::fs::remove_file(&file);
+                quality = format!("Yours is {}; {} has {}", old_q.map(|q| q.label()).unwrap_or_default(), m.name, new_q.label());
                 return Ok(false);
             }
             // The library's tags, so the song stays where it is.
@@ -2392,11 +2536,32 @@ fn upgrade_files(app: &AppHandle, pairs: Vec<(addons::Manifest, library::Track, 
             Ok(true)
         })();
         match r {
-            Ok(true) => done += 1,
-            Ok(false) => same += 1,
+            Ok(up) => {
+                if up {
+                    done += 1;
+                } else {
+                    same += 1;
+                }
+                let path = state.library.lock().track(old.id).ok().flatten().map(|t| t.path);
+                state.downloader.set(id, |d| {
+                    d.status = if up { DlStatus::Done } else { DlStatus::Skipped };
+                    d.progress = 100;
+                    d.note = Some(if up { "Upgraded".into() } else { "As good".into() });
+                    d.detail = Some(quality);
+                    d.path = path;
+                });
+                if up {
+                    let _ = app.emit("library-changed", ());
+                }
+            }
             Err(e) => {
                 failed += 1;
                 log::warn!("Upgrading {} from {} failed: {e}", old.title, m.name);
+                ADDON_RETRY.lock().insert(id.clone(), AddonRetry::Upgrade(m.clone(), old.clone(), item.clone()));
+                state.downloader.set(id, |d| {
+                    d.status = DlStatus::Failed;
+                    d.error = Some(e);
+                });
             }
         }
     }
@@ -2406,7 +2571,7 @@ fn upgrade_files(app: &AppHandle, pairs: Vec<(addons::Manifest, library::Track, 
         parts.push(format!("{same} already as good"));
     }
     if failed > 0 {
-        parts.push(format!("{failed} failed (see the log)"));
+        parts.push(format!("{failed} failed (see Downloads)"));
     }
     let _ = app.emit("notify", parts.join("; "));
 }
@@ -2436,6 +2601,10 @@ fn chrono_stamp() -> u64 {
 /// artist (editions and remaster notes aside).
 #[tauri::command]
 fn addon_album_in_library(state: State<AppState>, items: Vec<addons::Item>) -> Option<String> {
+    addon_album_in_library_inner(&state, &items)
+}
+
+fn addon_album_in_library_inner(state: &AppState, items: &[addons::Item]) -> Option<String> {
     let meta = items.iter().find_map(|i| i.meta.clone().filter(|m| !m.album.is_empty()))?;
     let artist = if meta.album_artist.is_empty() { meta.artist } else { meta.album_artist };
     let (album, artist) = (upgrade::norm(&meta.album), upgrade::norm(&artist));

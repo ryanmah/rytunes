@@ -69,6 +69,15 @@ pub struct DlItem {
     pub progress: u8,
     pub error: Option<String>,
     pub path: Option<String>,
+    /// Where it comes from when it isn't YouTube Music ("Qobuz").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// What a finished entry says instead of Added / Had it ("Upgraded").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// A line under the title once finished ("MP3 128 kbps → 24-bit/96 kHz").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 #[derive(Clone)]
@@ -151,6 +160,9 @@ impl Downloader {
                     progress: 0,
                     error: None,
                     path: None,
+                    source: None,
+                    note: None,
+                    detail: None,
                 });
                 let job = Job { track: t, album_artist: artist, base };
                 st.jobs.retain(|j| j.track.video_id != job.track.video_id);
@@ -181,6 +193,32 @@ impl Downloader {
             n += self.enqueue(vec![t], &a)?;
         }
         Ok(n)
+    }
+
+    /// Adds entries for songs fetched elsewhere (a streaming addon), replacing
+    /// finished entries with the same id. They're updated with `set`.
+    pub fn add_external(&self, items: Vec<DlItem>) {
+        {
+            let mut st = self.state.lock();
+            for i in items {
+                st.items.retain(|x| x.video_id != i.video_id || matches!(x.status, DlStatus::Queued | DlStatus::Downloading));
+                if !st.items.iter().any(|x| x.video_id == i.video_id) {
+                    st.items.push(i);
+                }
+            }
+        }
+        self.notify();
+    }
+
+    /// Changes an entry (status, progress…) and tells the app.
+    pub fn set(&self, id: &str, f: impl FnOnce(&mut DlItem)) {
+        self.update(id, f);
+    }
+
+    /// Failed entries that came from elsewhere (not YouTube Music jobs).
+    pub fn failed_external(&self) -> Vec<String> {
+        let st = self.state.lock();
+        st.items.iter().filter(|i| i.status == DlStatus::Failed && i.source.is_some()).map(|i| i.video_id.clone()).collect()
     }
 
     pub fn clear_finished(&self) {

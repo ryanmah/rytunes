@@ -11,13 +11,13 @@
   let root = $state<HTMLElement>();
 
   // One list per album (or per artist's loose songs), newest first.
-  interface Group { key: string; title: string; artist: string; thumbnail: string; items: DlItem[] }
+  interface Group { key: string; title: string; artist: string; thumbnail: string; source: string; items: DlItem[] }
   const groups = $derived.by(() => {
     const map = new Map<string, Group>();
     for (const d of app.downloads) {
-      const key = `${d.album || 'Songs'}\u0000${d.album ? '' : d.artist}`;
+      const key = `${d.album || 'Songs'}\u0000${d.album ? '' : d.artist}\u0000${d.source ?? ''}`;
       let g = map.get(key);
-      if (!g) map.set(key, (g = { key, title: d.album || 'Songs', artist: d.artist, thumbnail: d.thumbnail, items: [] }));
+      if (!g) map.set(key, (g = { key, title: d.album || 'Songs', artist: d.artist, thumbnail: d.thumbnail, source: d.source ?? '', items: [] }));
       g.items.push(d);
     }
     return [...map.values()].reverse();
@@ -103,7 +103,7 @@
       {/if}
 
       {#if !groups.length && !sync}
-        <p class="empty">Nothing downloading. Songs and albums you download from YouTube Music show up here, then in your library.</p>
+        <p class="empty">Nothing downloading. Songs and albums you download from YouTube Music or a streaming addon, and library upgrades, show up here, then in your library.</p>
       {:else}
         <div class="list">
           {#each groups as g (g.key)}
@@ -116,7 +116,7 @@
                 <span class="gtext">
                   <span class="gt">{g.title}</span>
                   <span class="gm">
-                    {g.artist} · {c.done} of {g.items.length}{#if c.failed} · <span class="fail">{c.failed} failed</span>{/if}
+                    {#if g.source}<span class="src">{g.source}</span>{/if}{g.artist} · {c.done} of {g.items.length}{#if c.failed} · <span class="fail">{c.failed} failed</span>{/if}
                   </span>
                   {#if c.busy}<span class="bar"><span style:width="{p}%"></span></span>{/if}
                 </span>
@@ -135,16 +135,16 @@
                 <div class="items">
                   {#each g.items as d (d.videoId)}
                     <div class="item" title={d.error ?? d.path ?? ''}>
-                      <span class="it">{d.title}</span>
+                      <span class="it">{d.title}{#if d.detail}<span class="idet">{d.detail}</span>{/if}</span>
                       {#if d.status === 'downloading'}
                         <span class="mini"><span style:width="{d.progress}%"></span></span><span class="ist">{d.progress}%</span>
                       {:else if d.status === 'queued'}<span class="ist">Queued</span>
                       {:else if d.status === 'failed'}<span class="ist fail" title={d.error ?? ''}>{d.error?.split('\n')[0] ?? 'Failed'}</span>
                         <button class="iretry" title="Retry" onclick={() => retryIds([d.videoId])}><RotateCcw size={12} /> Retry</button>
-                      {:else if d.status === 'skipped'}<span class="ist">Had it</span>
+                      {:else if d.status === 'skipped'}<span class="ist">{d.note ?? 'Had it'}</span>
                       {:else}
                         {#if d.path}<button class="icon" title="Show in folder" onclick={() => revealItemInDir(d.path!)}><FolderOpen size={13} /></button>{/if}
-                        <span class="ist">Added</span>
+                        <span class="ist">{d.note ?? 'Added'}</span>
                       {/if}
                     </div>
                   {/each}
@@ -212,4 +212,6 @@
   .icon { color: var(--text-tertiary); display: inline-flex; }
   .icon:hover { color: #fff; }
   .actions { display: flex; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+  .src { font-size: 10px; font-weight: 600; color: var(--text-secondary); background: rgba(255,255,255,0.08); border-radius: 3px; padding: 0 4px; margin-right: 5px; }
+  .idet { display: block; font-size: 11px; color: var(--text-tertiary, var(--text-secondary)); }
 </style>

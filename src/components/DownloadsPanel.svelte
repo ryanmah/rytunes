@@ -27,7 +27,7 @@
     <span class="summary">{active} active · {queued} queued</span>
   </div>
   {#if items.length === 0}
-    <p class="empty">Songs and albums you download land in your music folder and show up in your library right away.</p>
+    <p class="empty">Songs and albums you download from YouTube Music or a streaming addon, and library upgrades, show here. They land in your music folder and your library right away.</p>
   {:else}
     <div class="list">
       {#each items as d (d.videoId)}
@@ -36,20 +36,21 @@
           <div class="text">
             <div class="t">{d.title}</div>
             {#if d.status === 'downloading'}
+              {#if d.source}<div class="a"><span class="src">{d.source}</span>{d.artist}</div>{/if}
               <div class="bar"><span style:width="{d.progress}%"></span></div>
             {:else if d.status === 'failed'}
               <div class="err">{d.error?.split('\n')[0]}</div>
             {:else}
-              <div class="a">{d.artist}</div>
+              <div class="a">{#if d.source}<span class="src">{d.source}</span>{/if}{d.detail ?? d.artist}</div>
             {/if}
           </div>
           <span class="st" class:fail={d.status === 'failed'}>
             {#if d.status === 'downloading'}{d.progress}%
             {:else if d.status === 'queued'}Queued
             {:else if d.status === 'failed'}Failed
-            {:else if d.status === 'skipped'}Had it
+            {:else if d.status === 'skipped'}{d.note ?? 'Had it'}
             {:else}
-              {#if d.path}<button class="icon" title="Show in folder" onclick={() => revealItemInDir(d.path!)}><FolderOpen size={13} /></button>{/if}Added
+              {#if d.path}<button class="icon" title="Show in folder" onclick={() => revealItemInDir(d.path!)}><FolderOpen size={13} /></button>{/if}{d.note ?? 'Added'}
             {/if}
           </span>
         </div>
@@ -104,4 +105,5 @@
   dd { margin: 0; text-align: right; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
   .settings { width: 100%; height: 32px; margin-top: 14px; border-radius: 999px; background: var(--bg-control); font-size: 12px; font-weight: 600; }
   .settings:hover { background: var(--bg-control-active); }
+  .src { font-size: 10px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-secondary); background: var(--bg-elevated, rgba(255,255,255,0.08)); border-radius: 3px; padding: 0 4px; margin-right: 5px; }
 </style>

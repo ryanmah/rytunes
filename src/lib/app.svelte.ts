@@ -91,7 +91,8 @@ class AppStore {
   downloads = $state<DlItem[]>([]);
   ytInLibrary = $state<Set<string>>(new Set());
   showDownloads = $state(localStorage.getItem('yt.showDownloads') !== '0');
-  get activeDownloads() { return this.downloads.filter((d) => d.status === 'queued' || d.status === 'downloading').length; }
+  /** YouTube Music downloads still going (addon songs count only in the Downloads button). */
+  get activeDownloads() { return this.downloads.filter((d) => !d.source && (d.status === 'queued' || d.status === 'downloading')).length; }
   dlStatus(videoId: string): DlItem | undefined { return this.downloads.find((d) => d.videoId === videoId); }
   toggleDownloads() {
     this.showDownloads = !this.showDownloads;

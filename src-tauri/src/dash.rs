@@ -202,7 +202,8 @@ fn allowed(url: &str) -> bool {
 
 /// Downloads `urls` (initialization segment first) a few at a time and writes
 /// the FLAC inside them to `out`.
-pub fn fetch_flac(urls: &[String], headers: &HashMap<String, String>, out: &Path) -> Result<()> {
+/// `progress` gets the percentage of segments fetched.
+pub fn fetch_flac(urls: &[String], headers: &HashMap<String, String>, out: &Path, progress: &(dyn Fn(u8) + Sync)) -> Result<()> {
     if urls.len() < 2 {
         bail!("no audio segments");
     }
@@ -242,7 +243,12 @@ pub fn fetch_flac(urls: &[String], headers: &HashMap<String, String>, out: &Path
                 }
                 let r = get(&media[i]).map(|b| parse_media(&b, &init));
                 let failed = r.is_err();
-                results.lock().unwrap().push((i, r));
+                let n = {
+                    let mut all = results.lock().unwrap();
+                    all.push((i, r));
+                    all.len()
+                };
+                progress((n * 100 / media.len()).min(99) as u8);
                 if failed {
                     next.store(media.len(), std::sync::atomic::Ordering::Relaxed);
                 }
