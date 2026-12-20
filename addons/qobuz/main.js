@@ -138,7 +138,7 @@ function exchange(code, a) {
 
 function signIn() {
   const s = host.settings();
-  ["token", "secret", "app", "user"].forEach((k) => host.storage.remove(k));
+  ["token", "secret", "app", "user", "bought"].forEach((k) => host.storage.remove(k));
   // Advanced: a token copied from the web player.
   const pasted = (s.token || "").trim();
   if (pasted) {
@@ -157,7 +157,7 @@ function signIn() {
 }
 
 function signOut() {
-  ["token", "user", "secret"].forEach((k) => host.storage.remove(k));
+  ["token", "user", "secret", "bought"].forEach((k) => host.storage.remove(k));
   return { message: "Signed out of Qobuz" };
 }
 
@@ -241,7 +241,19 @@ function home() {
   });
 }
 
+// Ids of the albums the account bought (checked every 10 minutes), so an
+// album found by search downloads as bought when it is.
+function boughtAlbums() {
+  const c = host.storage.get("bought");
+  if (c && Date.now() - c.at < 600000) return c.ids;
+  const r = call("purchase/getUserPurchases", { limit: 500 });
+  const ids = ((r.albums && r.albums.items) || []).map((a) => String(a.id));
+  host.storage.set("bought", { at: Date.now(), ids });
+  return ids;
+}
+
 function albumPage(key, bought) {
+  if (!bought && !streamDownloads()) bought = boughtAlbums().includes(String(key));
   const a = call("album/get", { album_id: key, limit: 500 });
   return {
     title: a.version ? `${a.title} (${a.version})` : a.title,

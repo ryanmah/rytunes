@@ -167,6 +167,10 @@ export const api = {
   addonSetSettings: (id: string, values: Record<string, string>) => invoke<void>('addon_set_settings', { id, values }),
   addonAction: (id: string, action: string) => invoke<{ message?: string; signedIn?: boolean; text?: string } | null>('addon_action', { id, action }),
   addonDownload: (addon: string, items: AddonItem[]) => invoke<number>('addon_download', { addon, items }),
+  /** Replaces a library album's songs with better copies from Qobuz or Tidal (or the given addon songs). */
+  libraryUpgrade: (albumId: string, opts: { trackIds?: number[]; addon?: string; items?: AddonItem[] } = {}) =>
+    invoke<string>('library_upgrade', { albumId, trackIds: opts.trackIds ?? null, addon: opts.addon ?? null, items: opts.items ?? null }),
+  addonAlbumInLibrary: (items: AddonItem[]) => invoke<string | null>('addon_album_in_library', { items }),
   addonSetEnabled: (id: string, enabled: boolean) => invoke<void>('addon_set_enabled', { id, enabled }),
   addonPage: (id: string, kind: 'home' | 'browse' | 'search', arg = '') => invoke<AddonPage>('addon_page', { id, kind, arg }),
   addonPlay: (addon: string, addonName: string, items: AddonItem[], start: number, context: string) => invoke<void>('addon_play', { addon, addonName, items, start, context }),
@@ -290,6 +294,8 @@ export interface AssistantSetup { engine: '' | 'claude-code' | 'api'; claudeCode
 export interface AssistantEvent { turn: number; kind: 'status' | 'tool' | 'text' | 'done' | 'error'; tool?: string; input?: any; result?: any; text?: string }
 export interface ImportReport { added: number; skipped: number; failed: string[] }
 export const events = {
+  /** Short notices from background jobs (addon downloads, upgrades). */
+  notify: (f: (msg: string) => void) => listen<string>('notify', (e) => f(e.payload)),
   assistant: (f: (e: AssistantEvent) => void) => listen<AssistantEvent>('assistant-event', (e) => f(e.payload)),
   cleanupProposals: (f: () => void) => listen('cleanup-proposals', () => f()),
   innioasisProgress: (f: (p: { url: string; done: number; total: number }) => void) => listen<{ url: string; done: number; total: number }>('innioasis-progress', (e) => f(e.payload)),

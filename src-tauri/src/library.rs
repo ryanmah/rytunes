@@ -22,9 +22,9 @@ pub const AUDIO_EXTENSIONS: &[&str] = &[
     "mp3", "flac", "ogg", "oga", "opus", "m4a", "mp4", "aac", "wav", "aif", "aiff", "wv", "ape",
 ];
 
-const LOSSLESS_FORMATS: &[&str] = &["FLAC", "WAV", "AIFF", "ALAC", "APE", "WV"];
+pub const LOSSLESS_FORMATS: &[&str] = &["FLAC", "WAV", "AIFF", "ALAC", "APE", "WV"];
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Track {
     pub id: i64,
@@ -630,6 +630,20 @@ impl Library {
         Library::upsert_on(&self.conn, &t, mtime)?;
         let id: i64 = self.conn.query_row("SELECT id FROM tracks WHERE path = ?1", [&t.path], |r| r.get(0))?;
         Ok(self.track(id)?.expect("just inserted"))
+    }
+
+    /// Points track `id` at a new file (an upgraded copy of the same song),
+    /// keeping its id — and so its playlists, plays and favourite — and its
+    /// tags; only the audio details change.
+    pub fn replace_track_file(&self, id: i64, path: &Path) -> Result<Track> {
+        let t = read_track(path)?;
+        // A scan may have picked the new file up as a track of its own.
+        self.conn.execute("DELETE FROM tracks WHERE path = ?1 AND id != ?2", params![t.path, id])?;
+        self.conn.execute(
+            "UPDATE tracks SET path = ?1, format = ?2, sample_rate = ?3, bitrate = ?4, duration_ms = ?5, mtime = ?6, youtube_id = NULL WHERE id = ?7",
+            params![t.path, t.format, t.sample_rate, t.bitrate, t.duration_ms as i64, mtime_secs(path), id],
+        )?;
+        self.track(id)?.ok_or_else(|| anyhow::anyhow!("track {id} is gone"))
     }
 
     pub fn album(&self, id: &str) -> Result<Option<Album>> {

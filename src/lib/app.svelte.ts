@@ -184,7 +184,7 @@ class AppStore {
   notify(msg: string) {
     this.toast = msg;
     clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => (this.toast = null), 2600);
+    this.toastTimer = window.setTimeout(() => (this.toast = null), msg.length > 60 ? 5000 : 2600);
   }
 
   /** Tints the page with colours from an album cover, or the warm default. */
@@ -229,6 +229,7 @@ class AppStore {
       this.player = s;
     });
     await events.playerLoading((p) => (this.loadingPercent = p));
+    await events.notify((m) => this.notify(m));
     await events.syncProgress((p) => { if (this.syncing) this.syncing.progress = p; });
     await events.syncDone((d) => {
       this.syncing = null;

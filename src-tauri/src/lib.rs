@@ -25,6 +25,7 @@ mod radio;
 mod stream;
 mod sync;
 mod update;
+mod upgrade;
 mod youtube;
 
 use std::collections::HashMap;
@@ -2065,6 +2066,28 @@ async fn addon_download(app: AppHandle, state: State<'_, AppState>, addon: Strin
     Ok(queued)
 }
 
+/// Downloads one of an addon's songs to `stem`.<ext>; returns the file.
+fn fetch_addon_audio(m: &addons::Manifest, i: &addons::Item, stem: &Path, client: &reqwest::blocking::Client) -> Result<PathBuf, String> {
+    let id = &i.play.as_ref().ok_or("no audio")?.url;
+    let v = addons::script::call(m, "resolve", vec![serde_json::json!(id), serde_json::json!("download")], std::time::Duration::from_secs(120)).map_err(|e| format!("{e:#}"))?;
+    if let Some(segs) = segments(&v) {
+        let headers: HashMap<String, String> = serde_json::from_value(v["headers"].clone()).unwrap_or_default();
+        let file = stem.with_extension("flac");
+        dash::fetch_flac(&segs, &headers, &file).map_err(|e| format!("{e:#}"))?;
+        return Ok(file);
+    }
+    let url = v["url"].as_str().ok_or("The addon gave no download address.")?;
+    if !url.starts_with("https://") && !(cfg!(debug_assertions) && url.starts_with("http://127.0.0.1:")) {
+        return Err("The download address isn't https.".into());
+    }
+    let ext = v["ext"].as_str().filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric()) && e.len() <= 5).map(str::to_string).unwrap_or_else(|| podcasts::audio_ext(url).to_string());
+    let file = stem.with_extension(ext);
+    let mut resp = client.get(url).send().and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+    let mut out = std::fs::File::create(&file).map_err(|e| e.to_string())?;
+    std::io::copy(&mut resp, &mut out).map_err(|e| e.to_string())?;
+    Ok(file)
+}
+
 /// Fetches songs an addon offers as files, tags them from its details and
 /// files them into the music folder.
 fn addon_download_files(app: &AppHandle, m: &addons::Manifest, items: Vec<addons::Item>) {
@@ -2080,26 +2103,7 @@ fn addon_download_files(app: &AppHandle, m: &addons::Manifest, items: Vec<addons
     for (n, i) in items.iter().enumerate() {
         let _ = app.emit("notify", format!("Downloading {} of {} from {}: {}", n + 1, items.len(), m.name, i.title));
         let r = (|| -> Result<(), String> {
-            let id = &i.play.as_ref().ok_or("no audio")?.url;
-            let v = addons::script::call(m, "resolve", vec![serde_json::json!(id), serde_json::json!("download")], std::time::Duration::from_secs(120)).map_err(|e| format!("{e:#}"))?;
-            let file = if let Some(segs) = segments(&v) {
-                let headers: HashMap<String, String> = serde_json::from_value(v["headers"].clone()).unwrap_or_default();
-                let file = tmp.join(format!("{n}.flac"));
-                dash::fetch_flac(&segs, &headers, &file).map_err(|e| format!("{e:#}"))?;
-                file
-            } else {
-            let url = v["url"].as_str().ok_or("The addon gave no download address.")?;
-            if !url.starts_with("https://") && !(cfg!(debug_assertions) && url.starts_with("http://127.0.0.1:")) {
-                return Err("The download address isn't https.".into());
-            }
-            let ext = v["ext"].as_str().filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric()) && e.len() <= 5).map(str::to_string).unwrap_or_else(|| podcasts::audio_ext(url).to_string());
-            let file = tmp.join(format!("{n}.{ext}"));
-            let mut resp = client.get(url).send().and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
-            let mut out = std::fs::File::create(&file).map_err(|e| e.to_string())?;
-            std::io::copy(&mut resp, &mut out).map_err(|e| e.to_string())?;
-            drop(out);
-            file
-            };
+            let file = fetch_addon_audio(m, i, &tmp.join(n.to_string()), &client)?;
             let meta = i.meta.clone().unwrap_or_default();
             let set = cleanup::TagSet {
                 title: Some(i.title.clone()),
@@ -2138,6 +2142,236 @@ fn addon_download_files(app: &AppHandle, m: &addons::Manifest, items: Vec<addons
     }
     let _ = app.emit("library-changed", ());
     let _ = app.emit("notify", if failed == 0 { format!("Downloaded {done} from {}", m.name) } else { format!("Downloaded {done} from {}; {failed} failed (see the log)", m.name) });
+}
+
+/// Addons an upgrade looks in, best first.
+const UPGRADE_SOURCES: &[&str] = &["qobuz", "tidal"];
+static UPGRADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The songs on an addon page (every section's items).
+fn page_items(v: &serde_json::Value) -> Vec<addons::Item> {
+    v["sections"].as_array().into_iter().flatten().flat_map(|s| s["items"].as_array().cloned().unwrap_or_default()).filter_map(|i| serde_json::from_value(i).ok()).collect()
+}
+
+/// Looks for a library album on one addon: searches, opens the likeliest
+/// albums and keeps the one most of the songs match. Returns the matches
+/// (downloadable ones only) or why there are none.
+async fn find_upgrade(m: &addons::Manifest, tracks: &[library::Track]) -> Result<Vec<(library::Track, addons::Item)>, String> {
+    let first = &tracks[0];
+    let artist = if first.album_artist.is_empty() { first.artist.clone() } else { first.album_artist.clone() };
+    let found = script_call(m.clone(), "search", vec![serde_json::json!(format!("{} {}", artist, upgrade::norm(&first.album)))], std::time::Duration::from_secs(60)).await?;
+    if let Some(e) = found["error"].as_str() {
+        return Err(if e == "NOT_SIGNED_IN" { format!("not signed in to {}", m.name) } else { e.to_string() });
+    }
+    let mut cards: Vec<(u8, addons::Item)> = page_items(&found)
+        .into_iter()
+        .filter(|i| i.play.is_none() && i.browse.is_some())
+        .map(|i| (upgrade::album_card_score(&i, &first.album, &artist), i))
+        .filter(|(s, _)| *s > 0)
+        .collect();
+    cards.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut best: Vec<(library::Track, addons::Item)> = vec![];
+    let mut not_downloadable = false;
+    for (_, card) in cards.iter().take(3) {
+        let page = script_call(m.clone(), "browse", vec![serde_json::json!(card.browse.clone().unwrap_or_default())], std::time::Duration::from_secs(60)).await?;
+        let items = page_items(&page);
+        let pairs: Vec<(library::Track, addons::Item)> = upgrade::match_tracks(tracks, &items).into_iter().map(|(t, i)| (t, i.clone())).collect();
+        if pairs.iter().any(|(_, i)| !i.download) {
+            not_downloadable = true;
+        }
+        let pairs: Vec<_> = pairs.into_iter().filter(|(_, i)| i.download).collect();
+        if pairs.len() > best.len() {
+            best = pairs;
+        }
+        if best.len() == tracks.len() {
+            break;
+        }
+    }
+    if best.is_empty() {
+        return Err(if not_downloadable {
+            format!("{} has it, but downloads are off in its settings (or limited to bought albums)", m.name)
+        } else {
+            format!("{} doesn't seem to have it", m.name)
+        });
+    }
+    Ok(best)
+}
+
+/// Upgrades a library album (or some of its songs) with better copies from
+/// Qobuz or Tidal. With `addon` and `items` (an addon album page) it uses
+/// those songs; otherwise it looks the album up itself. Replaced files go
+/// to the trash, and each song keeps its place in the library and playlists.
+#[tauri::command]
+async fn library_upgrade(app: AppHandle, state: State<'_, AppState>, album_id: String, track_ids: Option<Vec<i64>>, addon: Option<String>, items: Option<Vec<addons::Item>>) -> Res<String> {
+    let mut tracks = state.library.lock().album_tracks(&album_id).map_err(err)?;
+    if let Some(ids) = &track_ids {
+        tracks.retain(|t| ids.contains(&t.id));
+    }
+    if tracks.is_empty() {
+        return Err("That album isn't in your library.".into());
+    }
+    let (m, pairs) = if let (Some(addon), Some(items)) = (addon, items) {
+        let m = script_addon(&state, &addon)?;
+        let items: Vec<_> = items.into_iter().filter(|i| i.download).collect();
+        let pairs: Vec<_> = upgrade::match_tracks(&tracks, &items).into_iter().map(|(t, i)| (t, i.clone())).collect();
+        if pairs.is_empty() {
+            return Err(format!("None of the songs here match the ones in your library's “{}”.", tracks[0].album));
+        }
+        (m, pairs)
+    } else {
+        let installed = installed_addons(&state.library.lock());
+        let mut why = vec![];
+        let mut got = None;
+        for id in UPGRADE_SOURCES {
+            let Some(a) = installed.iter().find(|a| a.manifest.id == *id && a.manifest.kind == "script") else { continue };
+            if !a.enabled {
+                continue;
+            }
+            match find_upgrade(&a.manifest, &tracks).await {
+                Ok(p) => {
+                    got = Some((a.manifest.clone(), p));
+                    break;
+                }
+                Err(e) => why.push(e),
+            }
+        }
+        match got {
+            Some(g) => g,
+            None if why.is_empty() => return Err("Upgrading needs the Qobuz or Tidal addon, turned on and signed in.".into()),
+            None => return Err(format!("Couldn't find “{}” to upgrade: {}.", tracks[0].album, why.join("; "))),
+        }
+    };
+    if UPGRADING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err("An upgrade is already running.".into());
+    }
+    let missing = tracks.len() - pairs.len();
+    let msg = format!(
+        "Upgrading {} {} from {}{}",
+        pairs.len(),
+        if pairs.len() == 1 { "song" } else { "songs" },
+        m.name,
+        if missing > 0 { format!(" ({missing} not found there)") } else { String::new() }
+    );
+    std::thread::spawn(move || {
+        upgrade_files(&app, &m, pairs);
+        UPGRADING.store(false, std::sync::atomic::Ordering::SeqCst);
+    });
+    Ok(msg)
+}
+
+/// Downloads each match and, if it's better than the library's file, puts it
+/// in that file's place: same folder, same tags, same library entry.
+fn upgrade_files(app: &AppHandle, m: &addons::Manifest, pairs: Vec<(library::Track, addons::Item)>) {
+    let state = app.state::<AppState>();
+    let tmp = std::env::temp_dir().join(format!("rytunes-upgrade-{}", m.id));
+    let _ = std::fs::create_dir_all(&tmp);
+    let client = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(1800)).build().expect("http");
+    let (mut done, mut same, mut failed) = (0, 0, 0);
+    let mut best: Option<upgrade::Quality> = None;
+    for (n, (old, item)) in pairs.iter().enumerate() {
+        let _ = app.emit("notify", format!("Upgrading {} of {} from {}: {}", n + 1, pairs.len(), m.name, old.title));
+        let r = (|| -> Result<bool, String> {
+            let old_path = PathBuf::from(&old.path);
+            let file = fetch_addon_audio(m, item, &tmp.join(n.to_string()), &client)?;
+            let (Some(new_q), old_q) = (upgrade::quality(&file), upgrade::quality(&old_path)) else {
+                let _ = std::fs::remove_file(&file);
+                return Err("couldn't read the downloaded file".into());
+            };
+            if old_q.is_some_and(|q| q >= new_q) {
+                let _ = std::fs::remove_file(&file);
+                return Ok(false);
+            }
+            // The library's tags, so the song stays where it is.
+            let set = cleanup::TagSet {
+                title: Some(old.title.clone()),
+                artist: Some(old.artist.clone()),
+                album_artist: Some(old.album_artist.clone()).filter(|s| !s.is_empty()),
+                album: Some(old.album.clone()),
+                year: old.year.map(|y| y as u32),
+                track_no: old.track_no,
+                disc_no: old.disc_no,
+            };
+            cleanup::write_tags(&file, &set).map_err(|e| format!("tags: {e}"))?;
+            let ext = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "flac".into());
+            let dir = old_path.parent().ok_or("no folder")?;
+            let stem = old_path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| old.title.clone());
+            let mut dest = dir.join(format!("{stem}.{ext}"));
+            if dest != old_path && dest.exists() {
+                dest = dir.join(format!("{stem} (upgraded).{ext}"));
+            }
+            let staging = dir.join(format!(".{stem}.rytunes-upgrade.{ext}"));
+            std::fs::copy(&file, &staging).map_err(|e| format!("writing into {}: {e}", dir.display()))?;
+            let _ = std::fs::remove_file(&file);
+            // The old file's embedded cover, if the folder has no other.
+            let cover = covers::find_cover_bytes(&old_path);
+            {
+                let lib = state.library.lock();
+                if let Err(e) = put_aside(app, &old_path) {
+                    let _ = std::fs::remove_file(&staging);
+                    return Err(format!("couldn't move the old file to the trash: {e}"));
+                }
+                std::fs::rename(&staging, &dest).map_err(|e| e.to_string())?;
+                lib.replace_track_file(old.id, &dest).map_err(|e| e.to_string())?;
+            }
+            if covers::find_cover_bytes(&dest).is_none() {
+                let bytes = cover.or_else(|| item.image.starts_with("https://").then(|| client.get(&item.image).send().and_then(|r| r.bytes()).ok().map(|b| b.to_vec())).flatten());
+                if let Some(b) = bytes {
+                    let _ = std::fs::write(dir.join("cover.jpg"), b);
+                }
+            }
+            best = best.max(Some(new_q));
+            Ok(true)
+        })();
+        match r {
+            Ok(true) => done += 1,
+            Ok(false) => same += 1,
+            Err(e) => {
+                failed += 1;
+                log::warn!("Upgrading {} from {} failed: {e}", old.title, m.name);
+            }
+        }
+    }
+    let _ = app.emit("library-changed", ());
+    let mut parts = vec![if done == 0 { "Nothing was upgraded".to_string() } else { format!("Upgraded {done} {} from {}{}", if done == 1 { "song" } else { "songs" }, m.name, best.map(|q| format!(" (up to {})", q.label())).unwrap_or_default()) }];
+    if same > 0 {
+        parts.push(format!("{same} already as good"));
+    }
+    if failed > 0 {
+        parts.push(format!("{failed} failed (see the log)"));
+    }
+    let _ = app.emit("notify", parts.join("; "));
+}
+
+/// Moves a replaced file to the trash, or (where there's no trash, such as
+/// some USB drives) into ryTunes's "Replaced" folder.
+fn put_aside(app: &AppHandle, path: &Path) -> Result<(), String> {
+    if trash::delete(path).is_ok() {
+        return Ok(());
+    }
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("Replaced");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let name = format!("{}-{}", chrono_stamp(), path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+    let to = dir.join(name);
+    if std::fs::rename(path, &to).is_err() {
+        std::fs::copy(path, &to).map_err(|e| e.to_string())?;
+        std::fs::remove_file(path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn chrono_stamp() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// The library album an addon album page is, if there is one: same title and
+/// artist (editions and remaster notes aside).
+#[tauri::command]
+fn addon_album_in_library(state: State<AppState>, items: Vec<addons::Item>) -> Option<String> {
+    let meta = items.iter().find_map(|i| i.meta.clone().filter(|m| !m.album.is_empty()))?;
+    let artist = if meta.album_artist.is_empty() { meta.artist } else { meta.album_artist };
+    let (album, artist) = (upgrade::norm(&meta.album), upgrade::norm(&artist));
+    let lib = state.library.lock();
+    lib.albums().ok()?.into_iter().find(|a| upgrade::norm(&a.title) == album && { let x = upgrade::norm(&a.artist); !x.is_empty() && (x == artist || x.contains(&artist) || artist.contains(&x)) }).map(|a| a.id)
 }
 
 /// Plays an addon's items in order from `start` (items without audio are skipped).
@@ -2918,6 +3152,8 @@ pub fn run() {
             addon_set_settings,
             addon_action,
             addon_download,
+            library_upgrade,
+            addon_album_in_library,
             addon_set_enabled,
             addon_page,
             addon_play,

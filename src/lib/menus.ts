@@ -110,6 +110,21 @@ async function albumTrackIds(a: Album) {
   return (await api.album(a.id)).tracks.map((t) => t.id);
 }
 
+/** The streaming addons an upgrade can use, if any are on. */
+function upgradeSources(): string[] {
+  return ['qobuz', 'tidal'].filter((id) => app.addon(id)?.enabled).map((id) => app.addon(id)!.manifest.name);
+}
+
+export async function upgradeAlbum(albumId: string, opts: Parameters<typeof api.libraryUpgrade>[1] = {}) {
+  try { app.notify(await api.libraryUpgrade(albumId, opts)); }
+  catch (e) { app.notify(String(e).split('\n')[0]); }
+}
+
+function upgradeItems(a: Album): MenuItem[] {
+  const from = upgradeSources();
+  return from.length ? [{ label: `Upgrade from ${from.join(' or ')}`, action: () => { app.notify(`Looking for “${a.title}” on ${from.join(' and ')}…`); upgradeAlbum(a.id); } }] : [];
+}
+
 export function albumMenu(a: Album): MenuItem[] {
   return [
     { label: 'Play', action: () => api.playAlbum(a.id) },
@@ -127,6 +142,8 @@ export function albumMenu(a: Album): MenuItem[] {
     { label: 'Find album art…', action: () => (app.dialog = { kind: 'art', album: a }) },
     { label: 'Edit album info…', action: async () => (app.dialog = { kind: 'tags', tracks: await albumTracks(a), auto: false }) },
     { label: 'Auto tag album…', action: async () => (app.dialog = { kind: 'tags', tracks: await albumTracks(a), auto: true }) },
+    { separator: true },
+    ...upgradeItems(a),
     { separator: true },
     { label: 'Delete album…', danger: true, action: async () => { if ((await deleteAlbum(a)) && app.route.page === 'album' && app.route.id === a.id) app.back(); } },
   ];

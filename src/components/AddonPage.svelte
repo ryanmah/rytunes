@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { Search, RotateCw, X, Download, Play } from 'lucide-svelte';
+  import { Search, RotateCw, X, Download, Play, CircleArrowUp } from 'lucide-svelte';
   import { api, type AddonPage } from '../lib/api';
   import { untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { addonIcon, addonIconUrl } from '../lib/addonIcons';
   import Cover from './Cover.svelte';
   import AddonSections from './AddonSections.svelte';
+  import { upgradeAlbum } from '../lib/menus';
 
   let { id, browse = '', q = '' }: { id: string; browse?: string; q?: string } = $props();
   const addon = $derived(app.addon(id));
@@ -46,6 +47,21 @@
     catch (e) { app.notify(String(e)); }
     finally { downloading = false; }
   }
+  // An album page for an album that's already in the library: its download
+  // button upgrades the library's copy instead of adding a second one.
+  let libraryAlbum = $state<string | null>(null);
+  $effect(() => {
+    libraryAlbum = null;
+    const items = songs.filter((i) => i.download && i.meta?.album);
+    if (!browse || !items.length) return;
+    api.addonAlbumInLibrary(items).then((a) => { if (songs.includes(items[0])) libraryAlbum = a; }).catch(() => {});
+  });
+  async function upgrade() {
+    if (!addon || !libraryAlbum) return;
+    downloading = true;
+    try { await upgradeAlbum(libraryAlbum, { addon: addon.manifest.id, items: songs.filter((i) => i.download) }); }
+    finally { downloading = false; }
+  }
   function playAll() {
     if (addon && songs.length) api.addonPlay(addon.manifest.id, addon.manifest.name, songs, 0, page?.title ?? '').catch((e) => app.notify(String(e)));
   }
@@ -83,7 +99,11 @@
             <div class="acts">
               <button class="pill selected" onclick={playAll}><Play size={13} fill="#000" /> Play</button>
               {#if page.downloadable && songs.some((i) => i.download)}
-                <button class="pill" disabled={downloading} onclick={downloadAll}><Download size={13} /> {downloading ? 'Finding songs…' : 'Download'}</button>
+                {#if libraryAlbum}
+                  <button class="pill" disabled={downloading} onclick={upgrade} title="Replace the songs in your library's copy of this album with these, where they're better quality. They keep their place in your playlists."><CircleArrowUp size={13} /> {downloading ? 'Matching songs…' : 'Upgrade library album'}</button>
+                {:else}
+                  <button class="pill" disabled={downloading} onclick={downloadAll}><Download size={13} /> {downloading ? 'Finding songs…' : 'Download'}</button>
+                {/if}
               {/if}
             </div>
           {/if}
