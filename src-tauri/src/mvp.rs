@@ -47,6 +47,9 @@ struct Memory {
     /// "Not for me": never again.
     banned_ids: Vec<String>,
     banned_artists: Vec<String>,
+    /// The lineup still to come, kept so videos fetched ahead of time are the
+    /// ones played next time too.
+    upcoming: Vec<Video>,
 }
 
 const SEEN_KEEP: usize = 400;
@@ -103,17 +106,34 @@ fn video_score(title: &str) -> Option<i32> {
     Some(s)
 }
 
+/// Only real music videos: official ones (OMV), or uploads that call
+/// themselves the official video. Art tracks (a song over its cover) and
+/// official audio aren't videos.
+fn is_music_video(kind: &str, title: &str) -> bool {
+    let t = title.to_lowercase();
+    let says_official = t.contains("official video") || t.contains("official music video") || t.contains("(mv)") || t.contains("[mv]") || t.contains(" m/v");
+    match kind {
+        "MUSIC_VIDEO_TYPE_OMV" => true,
+        "MUSIC_VIDEO_TYPE_UGC" | "" => says_official,
+        _ => false,
+    }
+}
+
 impl Mvp {
     pub fn new(data_dir: &Path, cache_dir: &Path) -> Self {
         let memory_path = data_dir.join("mvp.json");
-        let memory = std::fs::read(&memory_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let memory: Memory = std::fs::read(&memory_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let cache = cache_dir.join("mvp");
         prune(&cache);
-        Self { lineup: Mutex::new(VecDeque::new()), building: tokio::sync::Mutex::new(()), memory: Mutex::new(memory), memory_path, cache, fetching: Mutex::new(HashMap::new()) }
+        let lineup = memory.upcoming.iter().filter(|v| !memory.banned_ids.contains(&v.id)).cloned().collect();
+        Self { lineup: Mutex::new(lineup), building: tokio::sync::Mutex::new(()), memory: Mutex::new(memory), memory_path, cache, fetching: Mutex::new(HashMap::new()) }
     }
 
     fn save(&self) {
-        if let Ok(b) = serde_json::to_vec(&*self.memory.lock()) {
+        let upcoming: Vec<Video> = self.lineup.lock().iter().cloned().collect();
+        let mut m = self.memory.lock();
+        m.upcoming = upcoming;
+        if let Ok(b) = serde_json::to_vec(&*m) {
             let _ = std::fs::write(&self.memory_path, b);
         }
     }
@@ -155,7 +175,27 @@ impl Mvp {
         if n == 0 {
             return Err("No music videos were found for the artists you listen to. Try again in a bit.".into());
         }
-        Ok(l.drain(..n).collect())
+        let out = l.drain(..n).collect();
+        drop(l);
+        self.save();
+        Ok(out)
+    }
+
+    /// Finds more videos if fewer than `n` are lined up.
+    pub async fn ensure(&self, yt: &YtClient, seeds: Vec<Seed>, n: usize) -> Result<(), String> {
+        if self.lineup.lock().len() < n {
+            self.top_up(yt, seeds).await?;
+        }
+        Ok(())
+    }
+
+    /// The next `n` videos in the lineup, without taking them.
+    pub fn upcoming(&self, n: usize) -> Vec<Video> {
+        self.lineup.lock().iter().take(n).cloned().collect()
+    }
+
+    pub fn is_fetched(&self, id: &str) -> bool {
+        self.file(id).metadata().map(|m| m.len() > 0).unwrap_or(false)
     }
 
     async fn top_up(&self, yt: &YtClient, seeds: Vec<Seed>) -> Result<(), String> {
@@ -199,6 +239,7 @@ impl Mvp {
                 .filter(|t| t.artists.iter().any(|a| norm(&a.name) == want))
                 .filter(|t| (90..=900).contains(&t.duration_sec) || t.duration_sec == 0)
                 .filter(|t| !skip.contains(&t.video_id) && !taken.contains(&t.video_id))
+                .filter(|t| is_music_video(&t.video_type, &t.title))
                 .filter_map(|t| video_score(&t.title).map(|s| (s, t)))
                 .collect();
             good.sort_by(|a, b| b.0.cmp(&a.0));
@@ -222,6 +263,8 @@ impl Mvp {
         for v in spread(new, l.back().map(|v| norm(&v.artist))) {
             l.push_back(v);
         }
+        drop(l);
+        self.save();
         Ok(())
     }
 
@@ -557,6 +600,16 @@ mod tests {
         assert_eq!(clean_title("Daft Punk - Get Lucky (Official Video)", "Daft Punk"), "Get Lucky");
         assert_eq!(clean_title("Midnight City [Official Music Video] (4K)", "M83"), "Midnight City");
         assert_eq!(clean_title("Windowlicker (Director's Cut)", "Aphex Twin"), "Windowlicker (Director's Cut)");
+    }
+
+    #[test]
+    fn no_art_tracks() {
+        assert!(is_music_video("MUSIC_VIDEO_TYPE_OMV", "Get Lucky"));
+        assert!(!is_music_video("MUSIC_VIDEO_TYPE_ATV", "Get Lucky (Official Video)"));
+        assert!(!is_music_video("MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC", "Get Lucky"));
+        assert!(is_music_video("MUSIC_VIDEO_TYPE_UGC", "Daft Punk - Get Lucky (Official Video)"));
+        assert!(!is_music_video("MUSIC_VIDEO_TYPE_UGC", "Get Lucky"));
+        assert!(!is_music_video("", "Get Lucky"));
     }
 
     #[test]

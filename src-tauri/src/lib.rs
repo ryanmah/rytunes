@@ -749,10 +749,58 @@ fn clear_queue(state: State<AppState>) {
 
 /// The next videos on the channel, built from what you listen to.
 #[tauri::command]
-async fn mvp_next(state: State<'_, AppState>, count: usize) -> Res<Vec<mvp::Video>> {
+async fn mvp_next(app: AppHandle, state: State<'_, AppState>, count: usize) -> Res<Vec<mvp::Video>> {
     let profile = state.library.lock().listening_profile(40).map_err(err)?;
     let seeds = mvp::seeds_from_profile(&profile);
-    state.mvp.next(&state.yt, seeds, count.clamp(1, 10)).await
+    let out = state.mvp.next(&state.yt, seeds, count.clamp(1, 10)).await;
+    // Keep the ones after these downloaded too.
+    mvp_warm(app);
+    out
+}
+
+/// How many videos past the ones the channel has taken are kept downloaded.
+const MVP_AHEAD: usize = 3;
+
+/// Keeps the next few videos on mVP's channel downloaded in the background
+/// (one at a time), so opening mVP and moving on never waits.
+fn mvp_warm(app: AppHandle) {
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let on = device_addon_on(&state.library.lock(), "mvp");
+        let settings = state.yt_settings();
+        let exe = youtube::ytdlp::find_ytdlp(Some(&settings.ytdlp_path));
+        if let (true, Some(exe)) = (on, exe) {
+            let profile = state.library.lock().listening_profile(40);
+            if let Ok(profile) = profile {
+                match state.mvp.ensure(&state.yt, mvp::seeds_from_profile(&profile), MVP_AHEAD + 4).await {
+                    Ok(()) => {
+                        for v in state.mvp.upcoming(MVP_AHEAD) {
+                            if state.mvp.is_fetched(&v.id) {
+                                continue;
+                            }
+                            if let Err(e) = state.mvp.fetch(&v.id, exe.clone(), settings.cookies_from_browser.clone(), mvp_progress(&app, &v.id)).await {
+                                log::info!("mvp: couldn't fetch {} ahead of time: {}", v.id, e.lines().next().unwrap_or(""));
+                            }
+                        }
+                    }
+                    Err(e) => log::info!("mvp: no lineup yet: {e}"),
+                }
+            }
+        }
+        RUNNING.store(false, Ordering::SeqCst);
+    });
+}
+
+fn mvp_progress(app: &AppHandle, id: &str) -> impl Fn(u8) + Send + Sync + 'static {
+    let handle = app.clone();
+    let vid = id.to_string();
+    move |p: u8| {
+        let _ = handle.emit("mvp-progress", serde_json::json!({ "id": vid, "percent": p }));
+    }
 }
 
 /// Fetches a video (if it isn't already) and returns its address once it can play.
@@ -761,12 +809,7 @@ async fn mvp_next(state: State<'_, AppState>, count: usize) -> Res<Vec<mvp::Vide
 async fn mvp_prepare(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<String> {
     let settings = state.yt_settings();
     let exe = youtube::ytdlp::find_ytdlp(Some(&settings.ytdlp_path)).ok_or("mVP fetches videos with yt-dlp. Install it, or set its location in Settings → YouTube Music.")?;
-    let handle = app.clone();
-    let vid = id.clone();
-    let progress = move |p: u8| {
-        let _ = handle.emit("mvp-progress", serde_json::json!({ "id": vid, "percent": p }));
-    };
-    state.mvp.fetch(&id, exe, settings.cookies_from_browser.clone(), progress).await?;
+    state.mvp.fetch(&id, exe, settings.cookies_from_browser.clone(), mvp_progress(&app, &id)).await?;
     if state.mvp_base.is_empty() {
         return Err("mVP couldn't start its video server.".into());
     }
@@ -3290,6 +3333,14 @@ pub fn run() {
                 shortcut_issues: Mutex::new(vec![]),
             });
             install_bundled(app.handle());
+            // mVP's first videos, ready before it's opened.
+            {
+                let h = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(20));
+                    mvp_warm(h);
+                });
+            }
             let keys = shortcuts::load(app.handle());
             *app.state::<AppState>().shortcut_issues.lock() = shortcuts::apply(app.handle(), &keys);
 

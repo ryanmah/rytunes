@@ -35,6 +35,13 @@ export const smartNames: Record<SmartKind, string> = {
   favourites: 'Favourite tracks',
 };
 
+/** mVP, while it's open: the player bar shows and controls it instead of the music. */
+export interface MvpBar {
+  title: string; artist: string; thumbnail: string;
+  playing: boolean; positionMs: number; durationMs: number;
+  toggle: () => void; next: () => void; previous: () => void; seek: (ms: number) => void;
+}
+
 export type MenuItem =
   | { separator: true }
   | { label: string; action?: () => void; disabled?: boolean; danger?: boolean; submenu?: MenuItem[] };
@@ -82,6 +89,7 @@ class AppStore {
   /** Bumped when the library or play counts change, so pages reload. */
   version = $state(0);
 
+  mvp = $state<MvpBar | null>(null);
   player = $state<PlayerState>({
     queue: [], index: null, playing: false, positionMs: 0, durationMs: 0,
     volume: 0.8, shuffle: false, repeat: 'off', error: null, loading: false,

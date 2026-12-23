@@ -19,7 +19,8 @@
   const STYLES = ['slab', 'marquee', 'split'] as const;
 
   let queue = $state<MvpVideo[]>([]); // [current, next, …]
-  let phase = $state<'ident' | 'inter' | 'video' | 'error'>('ident');
+  // ready: waiting for Play. ident: the channel's sting, then interstitials and videos.
+  let phase = $state<'ready' | 'ident' | 'inter' | 'video' | 'error'>('ready');
   let error = $state('');
   let ready = $state<Record<string, boolean>>({});
   let urls: Record<string, string> = {};
@@ -34,8 +35,6 @@
   let t = $state(0);
   let dur = $state(0);
   let paused = $state(false);
-  let volume = $state(Number(localStorage.getItem('mvp.volume') ?? '0.8'));
-  let muted = $state(false);
   let full = $state(false);
   let controls = $state(true);
   let banMenu = $state(false);
@@ -53,7 +52,8 @@
   $effect(() => {
     if (app.player.playing && phase === 'video' && video && !video.paused) { video.pause(); paused = true; poke(); }
   });
-  $effect(() => { localStorage.setItem('mvp.volume', String(volume)); if (video) { video.volume = volume * volume; video.muted = muted; } });
+  // The app's volume (player bar, mute, shortcuts) is mVP's volume too.
+  $effect(() => { const v = app.player.volume; if (video) video.volume = v * v; });
 
   function prepare(v: MvpVideo | undefined) {
     if (!v || ready[v.id] || failed[v.id] !== undefined) return;
@@ -67,7 +67,7 @@
       const have = new Set(queue.map((v) => v.id));
       queue = [...queue, ...more.filter((v) => !have.has(v.id))];
     } catch (e) {
-      if (!queue.length) { error = String(e); phase = 'error'; }
+      if (!queue.length) { error = String(e); if (phase !== 'ready') phase = 'error'; }
     }
   }
 
@@ -79,7 +79,7 @@
     if (!queue.length) await topUp();
     if (!queue.length) return;
     const v = queue[0];
-    prepare(v); prepare(queue[1]);
+    prepare(v); prepare(queue[1]); prepare(queue[2]);
     count += 1; interKey += 1; waiting = false;
     phase = 'inter';
     await sleep(MIN_INTER);
@@ -98,7 +98,7 @@
     await Promise.resolve();
     if (video) {
       video.src = urls[v.id];
-      video.volume = volume * volume;
+      video.volume = app.player.volume * app.player.volume;
       video.play().catch(() => { paused = true; });
     }
   }
@@ -144,7 +144,7 @@
   function onKey(e: KeyboardEvent) {
     const tag = (e.target as HTMLElement)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || app.prompt) return;
-    if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+    if (e.code === 'Space') { e.preventDefault(); bar.toggle(); }
     else if (e.code === 'ArrowRight' && phase !== 'ident') { e.preventDefault(); advance(); }
     else if (e.code === 'KeyF') { e.preventDefault(); void toggleFull(); }
     else if (e.code === 'Escape' && full) { e.preventDefault(); void toggleFull(); }
@@ -171,20 +171,45 @@
     }
   }
 
+  /** Play pressed: the channel starts (and the music steps aside). */
+  async function start() {
+    if (phase !== 'ready') return;
+    if (app.player.playing) void api.togglePause();
+    phase = 'ident';
+    await Promise.all([queue.length ? null : topUp(), sleep(2400)]);
+    if (!alive || phase === 'error') return;
+    void introduce();
+  }
+
+  // The player bar shows and controls mVP while it's open.
+  const bar = $state({
+    title: 'mVP', artist: 'Your music video channel', thumbnail: '', playing: false, positionMs: 0, durationMs: 0,
+    toggle: () => { if (phase === 'ready') void start(); else togglePlay(); },
+    next: () => { if (phase === 'inter' || phase === 'video') advance(); },
+    previous: () => { if (phase === 'video' && video) { video.currentTime = 0; video.play().catch(() => {}); paused = false; } },
+    seek: (ms: number) => { if (phase === 'video' && video) video.currentTime = ms / 1000; },
+  });
+  $effect(() => {
+    const on = phase === 'inter' || phase === 'video';
+    bar.title = on && cur ? cur.title : 'mVP';
+    bar.artist = on && cur ? cur.artist : phase === 'ready' ? 'Press play to start the channel' : 'Your music video channel';
+    bar.thumbnail = on && cur ? cur.thumbnail : '';
+    bar.playing = phase === 'ident' || phase === 'inter' || (phase === 'video' && !paused);
+    bar.positionMs = phase === 'video' ? Math.round(t * 1000) : 0;
+    bar.durationMs = phase === 'video' ? Math.round(dur * 1000) : 0;
+  });
+
   let offProgress: (() => void) | undefined;
   onMount(() => {
-    // The channel has its own sound: pause the music.
-    if (app.player.playing) void api.togglePause();
+    app.mvp = bar;
     watchdog = window.setInterval(checkStuck, 1000);
     mvp.progress((p) => { percent[p.id] = p.percent; }).then((f) => { if (alive) offProgress = f; else f(); });
-    (async () => {
-      await Promise.all([topUp(), sleep(2600)]);
-      if (phase === 'error') return;
-      void introduce();
-    })();
+    // Line up and start fetching the first videos while the Play button waits.
+    void topUp().then(() => { prepare(queue[0]); prepare(queue[1]); });
   });
   onDestroy(() => {
     alive = false;
+    if (app.mvp === bar) app.mvp = null;
     offProgress?.();
     clearTimeout(hideTimer);
     clearInterval(watchdog);
@@ -196,6 +221,7 @@
     error = ''; phase = 'ident';
     (async () => { await Promise.all([topUp(), sleep(1200)]); if (phase !== 'error') void introduce(); })();
   }
+  const first = $derived(queue[0]);
 
   // Name tag a few seconds in; "Up next" near the end.
   const showLocator = $derived(phase === 'video' && t > 2.5 && t < 10);
@@ -222,7 +248,19 @@
          onended={() => advance()} onerror={() => { if (phase === 'video') { console.warn('mvp video error', video?.error?.code, video?.error?.message); app.notify(`Couldn't play ${cur?.artist} – ${cur?.title}`); advance(false); } }}
          onclick={togglePlay} ondblclick={toggleFull}></video>
 
-  {#if phase === 'ident'}
+  {#if phase === 'ready'}
+    <div class="ident ready">
+      <div class="logo-big"><span>m</span><span>V</span><span>P</span></div>
+      <div class="tagline">your music video channel</div>
+      <button class="start" onclick={start} title="Start mVP (Space)"><Play size={34} fill="currentColor" /></button>
+      <div class="first">
+        {#if first}First up: <b>{first.artist}</b> · {first.title}
+        {:else if error}{error}
+        {:else}Picking videos from what you listen to…{/if}
+      </div>
+      <div class="scan"></div>
+    </div>
+  {:else if phase === 'ident'}
     <div class="ident">
       <div class="logo-big"><span>m</span><span>V</span><span>P</span></div>
       <div class="tagline">your music video channel</div>
@@ -298,12 +336,15 @@
     {/if}
 
     <div class="controls" class:show={controls || paused}>
-      <div class="scrub"><div class="fill" style:width={`${dur ? (t / dur) * 100 : 0}%`}></div></div>
+      {#if full}<div class="scrub"><div class="fill" style:width={`${dur ? (t / dur) * 100 : 0}%`}></div></div>{/if}
       <div class="row-c">
-        <button class="ic" onclick={togglePlay} title={paused ? 'Play (Space)' : 'Pause (Space)'}>{#if paused}<Play size={20} />{:else}<Pause size={20} />{/if}</button>
-        <button class="ic" onclick={() => advance()} title="Next video (→)"><SkipForward size={20} /></button>
+        {#if full}
+          <!-- The player bar is hidden in full screen: its controls come here. -->
+          <button class="ic" onclick={togglePlay} title={paused ? 'Play (Space)' : 'Pause (Space)'}>{#if paused}<Play size={20} />{:else}<Pause size={20} />{/if}</button>
+          <button class="ic" onclick={() => advance()} title="Next video (→)"><SkipForward size={20} /></button>
+        {/if}
         <div class="now"><b>{cur.artist}</b> <span>{cur.title}</span></div>
-        <span class="time">{fmt(t)} / {fmt(dur)}</span>
+        {#if full}<span class="time">{fmt(t)} / {fmt(dur)}</span>{/if}
         <div class="ban-wrap">
           <button class="ic" onclick={() => (banMenu = !banMenu)} title="Not for me"><ThumbsDown size={18} /></button>
           {#if banMenu}
@@ -314,8 +355,10 @@
           {/if}
         </div>
         <button class="ic" onclick={() => openLink(`https://www.youtube.com/watch?v=${cur.id}`)} title="Watch on YouTube"><ExternalLink size={18} /></button>
-        <button class="ic" onclick={() => (muted = !muted)} title={muted ? 'Unmute' : 'Mute'}>{#if muted || volume === 0}<VolumeX size={18} />{:else}<Volume2 size={18} />{/if}</button>
-        <input class="vol" type="range" min="0" max="1" step="0.01" bind:value={volume} />
+        {#if full}
+          <button class="ic" onclick={() => api.setVolume(app.player.volume > 0 ? 0 : 0.8)} title={app.player.volume > 0 ? 'Mute' : 'Unmute'}>{#if app.player.volume === 0}<VolumeX size={18} />{:else}<Volume2 size={18} />{/if}</button>
+          <input class="vol" type="range" min="0" max="1" step="0.01" value={app.player.volume} oninput={(e) => api.setVolume(Number(e.currentTarget.value))} />
+        {/if}
         <button class="ic" onclick={toggleFull} title={full ? 'Exit full screen (F)' : 'Full screen (F)'}>{#if full}<Minimize size={18} />{:else}<Maximize size={18} />{/if}</button>
       </div>
     </div>
@@ -340,6 +383,11 @@
   .logo-big span:nth-child(3) { animation-delay: 0.24s; }
   .logo-big.small { font-size: 72px; }
   .tagline { font: 600 15px Inter, sans-serif; letter-spacing: 0.42em; text-transform: uppercase; color: #a6a6ad; animation: fade 0.6s 0.7s both; }
+  .start { margin-top: 18px; width: 88px; height: 88px; border-radius: 50%; border: 0; background: #ff3b4e; color: #fff; display: grid; place-items: center; cursor: pointer; padding-left: 6px; box-shadow: 0 0 0 0 rgba(255,59,78,0.5); animation: fade 0.5s 0.9s both, ring 2.2s 1.4s infinite; position: relative; z-index: 1; }
+  .start:hover { transform: scale(1.06); }
+  .first { font: 500 14px Inter, sans-serif; color: #a6a6ad; min-height: 20px; max-width: 70%; text-align: center; animation: fade 0.5s 1s both; }
+  .first b { color: #fff; }
+  @keyframes ring { 70% { box-shadow: 0 0 0 22px rgba(255,59,78,0) } 100% { box-shadow: 0 0 0 0 rgba(255,59,78,0) } }
   .scan { position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(255,255,255,0.035) 0 1px, transparent 1px 3px); pointer-events: none; }
   .err p { max-width: 520px; text-align: center; color: #c9c9ce; font-size: 15px; line-height: 1.5; margin: 0; }
   .btn { background: #ff3b4e; color: #fff; border: 0; border-radius: 999px; padding: 10px 22px; font: 600 14px Inter, sans-serif; cursor: pointer; }

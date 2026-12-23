@@ -25,6 +25,11 @@ pub struct YtTrack {
     pub track_no: Option<u32>,
     pub thumbnail: String,
     pub available: bool,
+    /// YouTube Music's kind of video: MUSIC_VIDEO_TYPE_OMV (official music
+    /// video), _ATV (song over its cover art), _UGC (uploaded by someone),
+    /// _OFFICIAL_SOURCE_MUSIC… Empty when the result doesn't say.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub video_type: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -278,6 +283,16 @@ fn play_button_video_id(item: &Value) -> String {
     s(nav!(item, "overlay", "musicItemThumbnailOverlayRenderer", "content", "musicPlayButtonRenderer", "playNavigationEndpoint", "watchEndpoint", "videoId"))
 }
 
+/// The kind of video a result plays (see `YtTrack::video_type`).
+fn music_video_type(item: &Value) -> String {
+    let cfg = |w: Option<&Value>| w.map(|w| s(nav!(w, "watchEndpointMusicSupportedConfigs", "watchEndpointMusicConfig", "musicVideoType"))).unwrap_or_default();
+    let a = cfg(nav!(item, "overlay", "musicItemThumbnailOverlayRenderer", "content", "musicPlayButtonRenderer", "playNavigationEndpoint", "watchEndpoint"));
+    if !a.is_empty() {
+        return a;
+    }
+    cfg(nav!(item, "flexColumns", 0, "musicResponsiveListItemFlexColumnRenderer", "text", "runs", 0, "navigationEndpoint", "watchEndpoint"))
+}
+
 fn video_id(item: &Value) -> String {
     let id = play_button_video_id(item);
     if !id.is_empty() {
@@ -335,6 +350,7 @@ pub fn parse_search_songs(resp: &Value) -> Vec<YtTrack> {
             track_no: None,
             thumbnail: thumb(&item),
             available: !greyed_out(&item),
+            video_type: music_video_type(&item),
         });
     }
     out
@@ -420,6 +436,7 @@ pub fn parse_album_page(resp: &Value, browse_id_: &str) -> YtAlbum {
             track_no: Some(if index > 0 { index } else { position }),
             thumbnail: album.thumbnail.clone(),
             available: true,
+            video_type: String::new(),
         });
     }
     album
@@ -771,6 +788,7 @@ fn playlist_row(item: &Value, fallback_thumb: &str) -> Option<YtTrack> {
         track_no: None,
         thumbnail: if t.is_empty() { fallback_thumb.to_string() } else { t },
         available: true,
+        video_type: String::new(),
     })
 }
 

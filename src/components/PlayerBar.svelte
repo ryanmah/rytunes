@@ -7,6 +7,8 @@
 
   const t = $derived(app.current);
   const p = $derived(app.player);
+  // mVP open: the bar shows and controls the video.
+  const m = $derived(app.mvp);
   let seekPreview = $state<number | null>(null);
   let lastVolume = 0.8;
   const nextRepeat: Record<RepeatMode, RepeatMode> = { off: 'all', all: 'one', one: 'off' };
@@ -19,7 +21,16 @@
 
 <footer>
   <div class="left">
-    {#if t}
+    {#if m}
+      <button class="thumb mvp-thumb" onclick={() => app.navigate({ page: 'mvp' })} title="mVP">
+        {#if m.thumbnail}<img src={m.thumbnail} alt="" />{:else}<span>mVP</span>{/if}
+      </button>
+      <div class="text">
+        <button class="title" onclick={() => app.navigate({ page: 'mvp' })}>{m.title}</button>
+        <span class="artist plain">{m.artist}</span>
+        <span class="badge">mVP · Music video</span>
+      </div>
+    {:else if t}
       <button class="thumb" onclick={() => app.navigate({ page: 'nowPlaying' })} title="Now playing">
         <Cover albumId={t.albumId} url={t.artUrl} radius={3} />
       </button>
@@ -39,6 +50,15 @@
 
   <div class="center">
     <div class="transport">
+      {#if m}
+      <button class="icon-btn" disabled title="Shuffle"><Shuffle size={18} /></button>
+      <button class="icon-btn" title="Start this video again" onclick={() => m.previous()}><SkipBack size={18} fill="currentColor" /></button>
+      <button class="playbtn" title={m.playing ? 'Pause' : 'Play'} onclick={() => m.toggle()}>
+        {#if m.playing}<Pause size={18} fill="#000" />{:else}<Play size={18} fill="#000" style="margin-left:2px" />{/if}
+      </button>
+      <button class="icon-btn" title="Next video" onclick={() => m.next()}><SkipForward size={18} fill="currentColor" /></button>
+      <button class="icon-btn" disabled title="Repeat"><Repeat size={18} /></button>
+      {:else}
       <button class="icon-btn" class:on={p.shuffle} title="Shuffle" onclick={() => api.setShuffle(!p.shuffle)}><Shuffle size={18} /></button>
       <button class="icon-btn" title="Previous" disabled={!t} onclick={() => api.previous()}><SkipBack size={18} fill="currentColor" /></button>
       <button class="playbtn" title={p.playing ? 'Pause' : 'Play'} disabled={!t} onclick={() => api.togglePause()}>
@@ -48,7 +68,16 @@
       <button class="icon-btn" class:on={p.repeat !== 'off'} title="Repeat: {p.repeat}" onclick={() => api.setRepeat(nextRepeat[p.repeat])}>
         {#if p.repeat === 'one'}<Repeat1 size={18} />{:else}<Repeat size={18} />{/if}
       </button>
+      {/if}
     </div>
+    {#if m}
+    <div class="seek">
+      <span class="time tabular">{fmtTime(seekPreview ?? m.positionMs)}</span>
+      <Slider value={m.positionMs} max={m.durationMs} label="Seek"
+              ondrag={(v) => (seekPreview = v)} onchange={(v) => { seekPreview = null; m.seek(v); }} />
+      <span class="time tabular">{fmtTime(m.durationMs)}</span>
+    </div>
+    {:else}
     <div class="seek">
       <span class="time tabular">{fmtTime(seekPreview ?? p.positionMs)}</span>
       <Slider value={p.positionMs} max={t ? p.durationMs : 0} label="Seek"
@@ -56,7 +85,8 @@
       {#if t?.path.startsWith('stream:')}<span class="time live">LIVE</span>
       {:else}<span class="time tabular">{fmtTime(t ? p.durationMs : 0)}</span>{/if}
     </div>
-    {#if p.loading}<div class="status">
+    {/if}
+    {#if p.loading && !m}<div class="status">
       {#if t?.path.startsWith('stream:')}Tuning in to {t.artist}…
       {:else if t?.path.startsWith('podcast:')}Loading the episode…
       {:else if t?.path.startsWith('ytdl:')}Getting the episode from NTS's archive…{app.loadingPercent != null ? ` ${app.loadingPercent}%` : ''}
@@ -82,6 +112,10 @@
   }
   .left { display: flex; align-items: center; gap: 14px; min-width: 0; }
   .thumb { width: 56px; flex-shrink: 0; }
+  .mvp-thumb { height: 56px; border-radius: 3px; overflow: hidden; background: #ff3b4e; display: grid; place-items: center; }
+  .mvp-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .mvp-thumb span { font: 900 17px Inter, sans-serif; letter-spacing: -0.06em; color: #fff; }
+  .artist.plain { cursor: default; }
   .text { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
   .title { font-size: 14px; font-weight: 600; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
   .title:hover { text-decoration: underline; }
