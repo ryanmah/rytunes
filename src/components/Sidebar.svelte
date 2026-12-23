@@ -2,7 +2,7 @@
   import {
     House, Compass, Radio, Podcast, ListMusic, Disc3, Music, User, MonitorSmartphone,
     Clock, ChartNoAxesColumn, CircleSlash, Heart, SlidersHorizontal, ChevronsLeft, ChevronDown,
-    Sparkles,
+    Sparkles, Tv,
   } from 'lucide-svelte';
   import { app, type Route } from '../lib/app.svelte';
   import { startRowDrag, justDragged } from '../lib/dragsort';
@@ -20,6 +20,7 @@
       { name: 'Radio', icon: Radio, route: { page: 'radio' } },
       { name: 'Podcasts', icon: Podcast, route: { page: 'podcasts' } },
       ...(app.assistantOn ? [{ name: 'Assistant', icon: Sparkles, route: { page: 'assistant' } as Route }] : []),
+      ...(app.addons.some((a) => a.manifest.id === 'mvp' && a.enabled) ? [{ name: 'mVP', icon: Tv, route: { page: 'mvp' } as Route }] : []),
       ...app.addons.filter((a) => a.enabled && a.manifest.kind !== 'builtin').map((a) => ({
         name: a.manifest.name, icon: addonIcon(a.manifest.icon), iconUrl: addonIconUrl(a.manifest.icon),
         route: { page: 'addon', id: a.manifest.id } as Route,

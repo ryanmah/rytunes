@@ -301,6 +301,17 @@ export interface UpdateCheck { current: number | null; latest: UpdateRelease | n
 export interface AssistantSetup { engine: '' | 'claude-code' | 'api'; claudeCode: string | null; hasApiKey: boolean; preferred: string }
 export interface AssistantEvent { turn: number; kind: 'status' | 'tool' | 'text' | 'done' | 'error'; tool?: string; input?: any; result?: any; text?: string }
 export interface ImportReport { added: number; skipped: number; failed: string[] }
+export interface MvpVideo { id: string; title: string; artist: string; year: number | null; durationSec: number; thumbnail: string; why: string }
+export const mvp = {
+  next: (count: number) => invoke<MvpVideo[]>('mvp_next', { count }),
+  /** Fetches a video if needed; resolves to where the player loads it from. */
+  prepare: (id: string) => invoke<string>('mvp_prepare', { id }),
+  seen: (id: string) => invoke<void>('mvp_seen', { id }),
+  ban: (id: string, artist?: string) => invoke<void>('mvp_ban', { id, artist: artist ?? null }),
+  fullscreen: (on: boolean) => invoke<void>('mvp_fullscreen', { on }),
+  progress: (f: (p: { id: string; percent: number }) => void) => listen<{ id: string; percent: number }>('mvp-progress', (e) => f(e.payload)),
+};
+
 export const events = {
   /** Short notices from background jobs (addon downloads, upgrades). */
   notify: (f: (msg: string) => void) => listen<string>('notify', (e) => f(e.payload)),

@@ -17,6 +17,8 @@ for the others). Every release on GitHub also has them attached.
   a manifest (`"kind": "builtin"`): installing it switches the assistant on.
 - **tidal**: streaming with a Tidal plan up to 24-bit/192 kHz, favourites,
   playlists, albums, artists and search; downloads as FLAC (can be turned off).
+- **mvp**: a music video channel made from what you listen to. Built into
+  ryTunes like the assistant (this zip is just its manifest); comes installed.
 - **innioasis** and **ipod**: device addons. Like the assistant they're built
   into ryTunes and their zips hold only a manifest; they come installed, show
   their panel in Devices when their player is plugged in, and can be switched

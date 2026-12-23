@@ -39,6 +39,10 @@ ryTunes plays MP3, AAC/M4A, Ogg Vorbis, Opus, FLAC, ALAC, WAV and AIFF,
 including hi-res files at their full bit depth and sample rate. Now playing
 shows each song's format, bit depth and sample rate.
 
+Playback is gapless: the next song is lined up before the current one ends, so
+albums that run from one track into the next play without a break (YouTube
+Music and addon songs too).
+
 ## Scrobbling
 
 **Settings → ListenBrainz** records what you play to your

@@ -118,6 +118,12 @@ impl Client {
         Ok(parser::parse_search_songs(&v).into_iter().filter(|t| t.available).collect())
     }
 
+    /// Music videos (official videos first, as YouTube Music ranks them).
+    pub async fn search_videos(&self, query: &str) -> Result<Vec<YtTrack>> {
+        let v = self.search_filtered(query, SearchFilter::Videos).await?;
+        Ok(parser::parse_search_songs(&v).into_iter().filter(|t| t.available).collect())
+    }
+
     /// Songs, albums and artists for a query, fetched in parallel.
     pub async fn search(&self, query: &str) -> Result<SearchResults> {
         let (s, a, r) = tokio::join!(
@@ -255,6 +261,10 @@ fn fixture(endpoint: &str, body: &Value) -> Option<Value> {
         "search" => match body["params"].as_str()? {
             p if p == parser::search_params(SearchFilter::Albums) => "albums",
             p if p == parser::search_params(SearchFilter::Artists) => "artists",
+            p if p == parser::search_params(SearchFilter::Videos) => {
+                let q = body["query"].as_str().unwrap_or("").to_lowercase();
+                return all.get(format!("videos:{q}")).or_else(|| all.get("videos")).cloned();
+            }
             _ => "songs",
         },
         _ if body["browseId"].as_str()?.starts_with("MPRE") => "album",

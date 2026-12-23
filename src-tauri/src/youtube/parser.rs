@@ -67,6 +67,8 @@ pub enum SearchFilter {
     Songs,
     Albums,
     Artists,
+    /// Music videos.
+    Videos,
 }
 
 /// `params` for a filtered search ("EgWKAQ" + filter + suffix, as ytmusicapi does).
@@ -75,6 +77,7 @@ pub fn search_params(f: SearchFilter) -> String {
         SearchFilter::Songs => "II",
         SearchFilter::Albums => "IY",
         SearchFilter::Artists => "Ig",
+        SearchFilter::Videos => "IQ",
     };
     format!("EgWKAQ{p}AWoMEA4QChADEAQQCRAF")
 }

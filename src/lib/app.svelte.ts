@@ -11,6 +11,7 @@ export type Route =
   | { page: 'savedPodcasts' }
   | { page: 'devices' }
   | { page: 'assistant' }
+  | { page: 'mvp' }
   | { page: 'addon'; id: string; browse?: string; q?: string }
   | { page: 'albums'; q?: string }
   | { page: 'album'; id: string }

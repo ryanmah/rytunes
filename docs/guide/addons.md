@@ -9,6 +9,7 @@ and an entry under **Find in**.
 | Addon | What it adds | Comes installed |
 |---|---|---|
 | NTS | NTS Radio's live channels, Infinite Mixtapes and archive | Yes |
+| mVP | [A music video channel](mvp.md) made from what you listen to | Yes |
 | iPod | Syncing to click-wheel iPods, and Rockbox | Yes |
 | Innioasis | Firmware for the Innioasis Y1 and Y2 | Yes |
 | Assistant | The Claude assistant | No |

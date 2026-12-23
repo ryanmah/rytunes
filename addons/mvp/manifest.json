@@ -1,0 +1,10 @@
+{
+  "id": "mvp",
+  "name": "mVP",
+  "description": "A music video channel made from what you listen to: official videos from YouTube, back to back, introduced between each one.",
+  "version": "1.0.0",
+  "protocol": 2,
+  "kind": "builtin",
+  "icon": "lucide:tv",
+  "capabilities": ["channel"]
+}

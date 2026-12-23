@@ -17,6 +17,8 @@ podcasts and streaming services alongside it. Windows, macOS and Linux.
 - **Upgrades**: swap MP3s for lossless or hi-res copies, keeping playlists.
 - **Radio and podcasts**: Radio Browser's stations, NTS, and podcasts with
   automatic downloads.
+- **mVP**: a music video channel made from what you listen to, with animated
+  introductions between videos.
 - **Device sync** to USB players, memory cards, iPods (into their own library)
   and Innioasis Y1/Y2 players.
 - **Addons**: anyone can add a source of music, in JavaScript or as a web

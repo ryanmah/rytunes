@@ -28,6 +28,7 @@
   import SearchPage from './components/SearchPage.svelte';
   import RadioPage from './components/RadioPage.svelte';
   import AddonPage from './components/AddonPage.svelte';
+  import MvpPage from './components/MvpPage.svelte';
   import AssistantPage from './components/AssistantPage.svelte';
   import PodcastsPage from './components/PodcastsPage.svelte';
   import PodcastPage from './components/PodcastPage.svelte';
@@ -67,6 +68,8 @@
   function onKey(e: KeyboardEvent) {
     const tag = (e.target as HTMLElement)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || app.prompt) return;
+    // mVP has its own keys (space pauses the video, not the music).
+    if (app.route.page === 'mvp' && ['Space', 'ArrowRight', 'KeyF', 'Escape'].includes(e.code)) return;
     if (e.code === 'Space') { e.preventDefault(); api.togglePause(); }
     else if (e.altKey && e.key === 'ArrowLeft') app.back();
     else if (e.altKey && e.key === 'ArrowRight') app.forward();
@@ -92,13 +95,15 @@
     <Sidebar />
     <div class="content-col">
       <TopBar />
-      <main bind:this={content} class:fill={app.route.page === 'artists'}>
+      <main bind:this={content} class:fill={app.route.page === 'artists' || app.route.page === 'mvp'}>
         {#if app.route.page === 'home'}
           <HomePage />
         {:else if app.route.page === 'search'}
           <SearchPage q={app.route.q} />
         {:else if app.route.page === 'radio'}
           <RadioPage />
+        {:else if app.route.page === 'mvp'}
+          <MvpPage />
         {:else if app.route.page === 'assistant'}
           <AssistantPage />
         {:else if app.route.page === 'addon'}

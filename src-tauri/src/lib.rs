@@ -16,6 +16,7 @@ mod innioasis;
 mod ipod;
 mod shortcuts;
 mod matching;
+mod mvp;
 mod tagging;
 mod scrobble;
 mod player;
@@ -69,6 +70,9 @@ struct AppState {
     scanning: Arc<AtomicBool>,
     yt: YtClient,
     downloader: Downloader,
+    mvp: Arc<mvp::Mvp>,
+    /// Where the player loads fetched videos from (127.0.0.1).
+    mvp_base: String,
 }
 
 impl AppState {
@@ -739,6 +743,51 @@ fn move_in_queue(state: State<AppState>, from: usize, to: usize) {
 #[tauri::command]
 fn clear_queue(state: State<AppState>) {
     state.player.send(Command::ClearQueue);
+}
+
+// ---- mVP: the music video channel ---------------------------------------
+
+/// The next videos on the channel, built from what you listen to.
+#[tauri::command]
+async fn mvp_next(state: State<'_, AppState>, count: usize) -> Res<Vec<mvp::Video>> {
+    let profile = state.library.lock().listening_profile(40).map_err(err)?;
+    let seeds = mvp::seeds_from_profile(&profile);
+    state.mvp.next(&state.yt, seeds, count.clamp(1, 10)).await
+}
+
+/// Fetches a video (if it isn't already) and returns its address once it can play.
+/// Progress goes out as "mvp-progress" { id, percent }.
+#[tauri::command]
+async fn mvp_prepare(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<String> {
+    let settings = state.yt_settings();
+    let exe = youtube::ytdlp::find_ytdlp(Some(&settings.ytdlp_path)).ok_or("mVP fetches videos with yt-dlp. Install it, or set its location in Settings → YouTube Music.")?;
+    let handle = app.clone();
+    let vid = id.clone();
+    let progress = move |p: u8| {
+        let _ = handle.emit("mvp-progress", serde_json::json!({ "id": vid, "percent": p }));
+    };
+    state.mvp.fetch(&id, exe, settings.cookies_from_browser.clone(), progress).await?;
+    if state.mvp_base.is_empty() {
+        return Err("mVP couldn't start its video server.".into());
+    }
+    Ok(format!("{}{id}.mp4", state.mvp_base))
+}
+
+#[tauri::command]
+fn mvp_seen(state: State<'_, AppState>, id: String) {
+    state.mvp.seen(&id);
+}
+
+/// "Not for me": this video (and, with `artist`, everything by them) never again.
+#[tauri::command]
+fn mvp_ban(state: State<'_, AppState>, id: String, artist: Option<String>) {
+    state.mvp.ban(&id, artist.as_deref());
+}
+
+#[tauri::command]
+fn mvp_fullscreen(app: AppHandle, on: bool) -> Res<()> {
+    let w = app.get_webview_window("main").ok_or("no window")?;
+    w.set_fullscreen(on).map_err(err)
 }
 
 #[tauri::command]
@@ -1774,6 +1823,7 @@ const BUILTINS: &[(&str, &str)] = &[
     ("assistant", include_str!("../../addons/assistant/manifest.json")),
     ("innioasis", include_str!("../../addons/innioasis/manifest.json")),
     ("ipod", include_str!("../../addons/ipod/manifest.json")),
+    ("mvp", include_str!("../../addons/mvp/manifest.json")),
 ];
 const BUILTINS_REMOVED_KEY: &str = "builtins_removed";
 
@@ -3235,6 +3285,8 @@ pub fn run() {
                 sync_cancel: Arc::new(AtomicBool::new(false)),
                 syncing: Arc::new(AtomicBool::new(false)),
                 downloader: Downloader::new(Arc::new(AppHost { app: app.handle().clone() })),
+                mvp: Arc::new(mvp::Mvp::new(&data_dir, &cache_dir)),
+                mvp_base: mvp::start_server(cache_dir.join("mvp")).map(|s| s.base).unwrap_or_else(|e| { log::warn!("mVP's video server didn't start: {e}"); String::new() }),
                 shortcut_issues: Mutex::new(vec![]),
             });
             install_bundled(app.handle());
@@ -3266,6 +3318,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            mvp_next,
+            mvp_prepare,
+            mvp_seen,
+            mvp_ban,
+            mvp_fullscreen,
             podcast_settings_get,
             podcast_settings_set,
             podcast_show_settings_set,
