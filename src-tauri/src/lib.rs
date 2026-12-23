@@ -3219,7 +3219,7 @@ pub fn run() {
                     let _ = played_handle.emit("track-played", t.id);
                     scrobble::listen(t);
                 }),
-                Box::new(move |t: &Track| resolve_track(&resolve_handle, &yt_cache, t)),
+                std::sync::Arc::new(move |t: &Track| resolve_track(&resolve_handle, &yt_cache, t)),
             );
 
             app.manage(AppState {
