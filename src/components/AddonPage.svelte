@@ -3,6 +3,7 @@
   import { api, type AddonPage } from '../lib/api';
   import { untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
+  import { pre, pageData } from '../lib/precache.svelte';
   import { addonIcon, addonIconUrl } from '../lib/addonIcons';
   import Cover from './Cover.svelte';
   import AddonSections from './AddonSections.svelte';
@@ -18,10 +19,13 @@
   let searching = $state(false);
 
   $effect(() => { app.resetTint(); });
+  // Shows the copy loaded earlier (home pages load in the background at
+  // start-up) and swaps in a fresh one when it arrives.
   async function load() {
-    error = null; page = null;
-    try { page = await api.addonPage(id, browse ? 'browse' : 'home', browse); }
-    catch (e) { error = String(e); }
+    const key = `addon:${id}:${browse}`;
+    error = null; page = pre.peek<AddonPage>(key) ?? null;
+    try { const p = await pageData.addon(id, browse); if (`addon:${id}:${browse}` === key) page = p; }
+    catch (e) { if (`addon:${id}:${browse}` === key && !page) error = String(e); }
   }
   $effect(() => { id; browse; load(); });
 

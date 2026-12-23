@@ -3,11 +3,13 @@
   import { open, save } from '@tauri-apps/plugin-dialog';
   import { api, type Podcast, type PodcastEpisode, type PodcastResult } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import { pre, pageData } from '../lib/precache.svelte';
   import Cover from './Cover.svelte';
   import EpisodeRow from './EpisodeRow.svelte';
 
-  let pods = $state<Podcast[]>([]);
-  let latest = $state<PodcastEpisode[]>([]);
+  const cached = pre.peek<[Podcast[], PodcastEpisode[]]>('podcasts');
+  let pods = $state<Podcast[]>(cached?.[0] ?? []);
+  let latest = $state<PodcastEpisode[]>(cached?.[1] ?? []);
   let query = $state('');
   let results = $state<PodcastResult[] | null>(null);
   let searching = $state(false);
@@ -16,7 +18,7 @@
 
   $effect(() => { app.resetTint(); });
   async function load() {
-    [pods, latest] = await Promise.all([api.podcasts(), api.podcastLatest()]);
+    [pods, latest] = await pageData.podcasts();
   }
   $effect(() => { app.version; load(); });
 

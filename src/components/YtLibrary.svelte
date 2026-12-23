@@ -1,16 +1,18 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { Heart, LogIn, RotateCw } from 'lucide-svelte';
   import { api, type YtPlaylistCard } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import { pre, pageData } from '../lib/precache.svelte';
   import Cover from './Cover.svelte';
 
-  let lists = $state<YtPlaylistCard[] | null>(null);
+  let lists = $state<YtPlaylistCard[] | null>(pre.peek('ytLibrary') ?? null);
   let error = $state<string | null>(null);
   async function load() {
     error = null;
-    try { lists = await api.ytLibraryPlaylists(); } catch (e) { error = String(e); }
+    try { lists = await pageData.ytLibrary(lists ? 15 * 60_000 : 0); } catch (e) { if (!lists) error = String(e); }
   }
-  $effect(() => { if (app.ytAccount && !lists) load(); });
+  $effect(() => { if (app.ytAccount) untrack(() => load()); });
 </script>
 
 {#if app.ytAccount}

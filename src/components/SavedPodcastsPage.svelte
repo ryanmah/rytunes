@@ -3,19 +3,21 @@
   import { ask } from '@tauri-apps/plugin-dialog';
   import { api, fmtBytes, type Podcast, type PodcastEpisode } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import { pre, pageData } from '../lib/precache.svelte';
   import { podcastDl } from '../lib/podcastDl.svelte';
   import Cover from './Cover.svelte';
   import EpisodeRow from './EpisodeRow.svelte';
 
-  let pods = $state<Podcast[]>([]);
-  let eps = $state<PodcastEpisode[]>([]);
-  let bytes = $state(0);
+  const cached = pre.peek<Awaited<ReturnType<typeof pageData.savedPodcasts>>>('savedPodcasts');
+  let pods = $state<Podcast[]>(cached?.[0] ?? []);
+  let eps = $state<PodcastEpisode[]>(cached?.[1].episodes ?? []);
+  let bytes = $state(cached?.[1].bytes ?? 0);
   let tab = $state<'shows' | 'downloads'>((localStorage.getItem('savedPodcasts.tab') as 'shows' | 'downloads') ?? 'shows');
   $effect(() => { localStorage.setItem('savedPodcasts.tab', tab); });
 
   $effect(() => { app.resetTint(); });
   async function load() {
-    const [p, d] = await Promise.all([api.podcasts(), api.podcastDownloads()]);
+    const [p, d] = await pageData.savedPodcasts();
     pods = p;
     eps = d.episodes;
     bytes = d.bytes;

@@ -2,6 +2,7 @@
   import { Play, Shuffle, PanelLeft, Search, User } from 'lucide-svelte';
   import { api, fmtLong, type Album, type ArtistSummary, type Track } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import { pre, pageData } from '../lib/precache.svelte';
   import { albumMenu, artistMenu } from '../lib/menus';
   import { artistTracks } from '../lib/artist';
   import Cover from './Cover.svelte';
@@ -9,7 +10,7 @@
   import TrackTable from './TrackTable.svelte';
 
   let { name }: { name?: string } = $props();
-  let artists = $state<ArtistSummary[]>([]);
+  let artists = $state<ArtistSummary[]>(pre.peek('artists') ?? []);
   let filter = $state('');
   let listOpen = $state(localStorage.getItem('artists.listOpen') !== '0');
   let albums = $state<Album[]>([]);
@@ -18,7 +19,7 @@
   let right: HTMLDivElement;
 
   $effect(() => { app.resetTint(); });
-  $effect(() => { app.version; api.artists().then((a) => (artists = a)); });
+  $effect(() => { app.version; pageData.artists().then((a) => (artists = a)); });
   $effect(() => { localStorage.setItem('artists.listOpen', listOpen ? '1' : '0'); });
 
   const shownArtists = $derived(filter ? artists.filter((a) => a.name.toLowerCase().includes(filter.toLowerCase())) : artists);

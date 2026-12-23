@@ -1,32 +1,30 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { RotateCw, Download, Search } from 'lucide-svelte';
   import { api, joinArtists, type YtAlbum, type YtHome } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import { pre, pageData } from '../lib/precache.svelte';
   import { downloadAlbum, ytAlbumMenu } from '../lib/menus';
   import Cover from './Cover.svelte';
   import YtLibrary from './YtLibrary.svelte';
 
-  // Kept for the session so going back to this page doesn't rebuild it.
-  let home = $state<YtHome | null>(ytHomeCache);
+  // Loaded in the background at start-up; kept for an hour unless refreshed.
+  let home = $state<YtHome | null>(pre.peek('ytHome') ?? null);
   let error = $state<string | null>(null);
   let loading = $state(false);
 
   async function load(refresh = false) {
-    loading = true; error = null;
-    try { home = ytHomeCache = await api.ytHome(refresh); }
-    catch (e) { error = String(e); }
+    loading = refresh || !home; error = null;
+    try { home = await pageData.ytHome(refresh); }
+    catch (e) { if (refresh || !home) error = String(e); }
     finally { loading = false; }
   }
-  $effect(() => { if (!home) load(); });
+  $effect(() => { untrack(() => load()); });
 
   const meta = (a: YtAlbum) => [a.kind !== 'Album' ? a.kind : '', a.year, joinArtists(a.artists)].filter(Boolean).join(' · ');
   const updated = $derived(home ? new Date(home.generatedAt * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '');
 </script>
 
-<script lang="ts" module>
-  import type { YtHome as H } from '../lib/api';
-  let ytHomeCache: H | null = null;
-</script>
 
 {#snippet albums(list: YtAlbum[])}
   <div class="rowscroll">

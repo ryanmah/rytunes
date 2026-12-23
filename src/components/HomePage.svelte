@@ -2,12 +2,13 @@
   import { Play, Radio } from 'lucide-svelte';
   import { api, type HomeData } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import { pre, pageData } from '../lib/precache.svelte';
   import AlbumGrid from './AlbumGrid.svelte';
   import TrackTable from './TrackTable.svelte';
   import Cover from './Cover.svelte';
 
-  let home = $state<HomeData | null>(null);
-  $effect(() => { app.version; api.home().then((h) => (home = h)); });
+  let home = $state<HomeData | null>(pre.peek('home') ?? null);
+  $effect(() => { app.version; pageData.home().then((h) => (home = h)); });
   $effect(() => { app.tintFromAlbum(home?.recentlyPlayed[0]?.id ?? home?.recentlyAdded[0]?.id ?? null); });
 
   const hour = new Date().getHours();

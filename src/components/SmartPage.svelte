@@ -2,12 +2,15 @@
   import { Play, Shuffle } from 'lucide-svelte';
   import { api, fmtLong, type SmartKind, type Track } from '../lib/api';
   import { app, smartNames } from '../lib/app.svelte';
+  import { pre, pageData } from '../lib/precache.svelte';
   import TrackTable, { type Col } from './TrackTable.svelte';
 
   let { kind }: { kind: SmartKind } = $props();
-  let tracks = $state<Track[]>([]);
+  let tracks = $state<Track[]>(pre.peek(`smart:${kind}`) ?? []);
   $effect(() => { app.resetTint(); });
-  $effect(() => { const k = kind; app.version; api.smart(k).then((t) => { if (k === kind) tracks = t; }); });
+  $effect(() => { const k = kind; app.version; pageData.smart(k).then((t) => { if (k === kind) tracks = t; }); });
+  // Switching between smart playlists shows the cached list at once.
+  $effect.pre(() => { const c = pre.peek<Track[]>(`smart:${kind}`); if (c) tracks = c; });
 
   const blurb: Record<SmartKind, string> = {
     newest: 'The 100 tracks most recently added to your collection.',

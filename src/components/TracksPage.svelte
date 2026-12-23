@@ -3,14 +3,15 @@
   import { Play, Shuffle } from 'lucide-svelte';
   import { api, fmtLong, type Track } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import { pre, pageData } from '../lib/precache.svelte';
   import TrackTable from './TrackTable.svelte';
   import FilterField from './FilterField.svelte';
 
   let { q = '' }: { q?: string } = $props();
-  let tracks = $state<Track[]>([]);
+  let tracks = $state<Track[]>(pre.peek('tracks') ?? []);
   let filter = $state(untrack(() => q));
   $effect(() => { app.resetTint(); });
-  $effect(() => { app.version; api.allTracks().then((t) => (tracks = t)); });
+  $effect(() => { app.version; pageData.tracks().then((t) => (tracks = t)); });
 
   // Every word has to appear in the title, artist, album or album artist.
   const shown = $derived.by(() => {

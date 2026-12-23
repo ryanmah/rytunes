@@ -3,6 +3,7 @@
   import { ask } from '@tauri-apps/plugin-dialog';
   import { api, fmtLong, type Track } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import { pre, pageData } from '../lib/precache.svelte';
   import TrackTable from './TrackTable.svelte';
   import Cover from './Cover.svelte';
 
@@ -25,9 +26,14 @@
     const pid = current?.id;
     const aid = aiCurrent?.id;
     app.version;
-    if (aid != null) { api.aiPlaylistTracks(aid).then((t) => { if (aiCurrent?.id === aid) tracks = t; }); return; }
+    if (aid != null) {
+      const c = pre.peek<Track[]>(`ai:${aid}`); if (c) tracks = c;
+      pageData.aiPlaylist(aid).then((t) => { if (aiCurrent?.id === aid) tracks = t; });
+      return;
+    }
     if (pid == null) { tracks = []; return; }
-    api.playlistTracks(pid).then((t) => { if (current?.id === pid) tracks = t; });
+    const c = pre.peek<Track[]>(`playlist:${pid}`); if (c) tracks = c;
+    pageData.playlist(pid).then((t) => { if (current?.id === pid) tracks = t; });
   });
   const streaming = $derived(tracks.filter((t) => t.id < 0).length);
 

@@ -4,11 +4,13 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import { api, fmtBytes, type DeviceConfig, type Drive, type SyncPlan, type Ipod } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import { pre, pageData } from '../lib/precache.svelte';
   import InnioasisPanel from './InnioasisPanel.svelte';
   import IpodPanel from './IpodPanel.svelte';
 
-  let drives = $state<Drive[]>([]);
-  let saved = $state<DeviceConfig[]>([]);
+  const cached = pre.peek<[Drive[], DeviceConfig[]]>('devices');
+  let drives = $state<Drive[]>(cached?.[0] ?? []);
+  let saved = $state<DeviceConfig[]>(cached?.[1] ?? []);
   let cfg = $state<DeviceConfig | null>(null);
   let plan = $state<SyncPlan | null>(null);
   let planError = $state<string | null>(null);
@@ -32,7 +34,7 @@
   const thisIpod = $derived(cfg ? ipodAt(cfg.root) : undefined);
   const ipodLibrary = $derived(!!thisIpod && cfg!.ipodDatabase !== false && !thisIpod.unsupported);
   async function refresh() {
-    [drives, saved] = await Promise.all([api.deviceDrives(), api.deviceList()]);
+    [drives, saved] = await pageData.devices();
   }
   $effect(() => {
     refresh();

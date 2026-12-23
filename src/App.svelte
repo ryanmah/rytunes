@@ -2,6 +2,7 @@
   import TagDialog from './components/TagDialog.svelte';
   import ArtDialog from './components/ArtDialog.svelte';
   import { onMount } from 'svelte';
+  import { pre } from './lib/precache.svelte';
   import { api } from './lib/api';
   import { app } from './lib/app.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -40,7 +41,7 @@
   // Files and folders dropped on the window are imported into the library.
   let dropping = $state(false);
   onMount(() => {
-    app.init();
+    app.init().then(() => pre.start());
     const un = getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
       if (p.type === 'enter' || p.type === 'over') dropping = true;

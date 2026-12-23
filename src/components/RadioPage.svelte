@@ -1,21 +1,16 @@
-<script module lang="ts">
-  import type { RadioDiscover } from '../lib/api';
-  // Recommendations survive leaving and coming back to the page.
-  let discoverCache: RadioDiscover | null = null;
-  let categoriesCache: { label: string; tag: string }[] = [];
-</script>
-
 <script lang="ts">
   import { link } from '../lib/links';
   import { Search, X, RotateCw, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-svelte';
-  import { api, type Station } from '../lib/api';
+  import { api, type Station, type RadioDiscover } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import { pre, pageData } from '../lib/precache.svelte';
   import { radio, homeCountry, countryName } from '../lib/radio.svelte';
   import StationCard from './StationCard.svelte';
 
-  let discover = $state<RadioDiscover | null>(discoverCache);
+  // Loaded in the background at start-up and refreshed every so often.
+  let discover = $state<RadioDiscover | null>(pre.peek('radioDiscover') ?? null);
   let discoverError = $state<string | null>(null);
-  let categories = $state(categoriesCache);
+  let categories = $state<{ label: string; tag: string }[]>(pre.peek('radioCategories') ?? []);
   let query = $state('');
   // What the list area shows instead of the home sections: a search or a category.
   let list = $state<{ title: string; stations: Station[] | null; error?: string } | null>(null);
@@ -25,7 +20,7 @@
   $effect(() => { app.resetTint(); });
   $effect(() => {
     radio.load();
-    if (!categories.length) api.radioCategories().then((c) => (categories = categoriesCache = c));
+    pageData.radioCategories().then((c) => (categories = c)).catch(() => {});
     loadDiscover(false);
   });
   // New presets change "For you": refresh recommendations when they do.
@@ -37,10 +32,9 @@
     presetCount = n;
   });
   async function loadDiscover(force: boolean) {
-    if (discover && !force) return;
     discoverError = null;
-    try { discover = discoverCache = await api.radioDiscover(country); }
-    catch (e) { discoverError = String(e); }
+    try { discover = await pageData.radioDiscover(force ? 0 : undefined); }
+    catch (e) { if (force || !discover) discoverError = String(e); }
   }
   async function show(title: string, fetch: () => Promise<Station[]>) {
     const token = ++listToken;
