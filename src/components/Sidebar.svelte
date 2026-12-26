@@ -102,8 +102,8 @@
 
 <nav class:collapsed={app.sidebarCollapsed}>
   <div class="brand">
-    <img src="/rytunes-icon.svg" alt="" width="26" height="26" />
-    <span class="label name">ryTunes</span>
+    <img class="mark" src="/rytunes-mark.svg" alt="" width="22" height="22" />
+    <span class="label name"><span class="ry">ry</span>Tunes</span>
     <button class="collapse icon-btn" title={app.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             onclick={() => app.toggleSidebar()}>
       <ChevronsLeft size={18} />
@@ -137,7 +137,10 @@
   }
   nav.collapsed { width: 76px; }
   .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px 18px 6px; height: 44px; }
-  .name { font-size: 19px; font-weight: 800; letter-spacing: -0.4px; flex: 1; }
+  /* The notes at 60%, then "ry" heavy at 60% and "Tunes" regular. */
+  .mark { opacity: 0.6; margin-left: 4px; flex-shrink: 0; }
+  .name { font-size: 21px; font-weight: 400; letter-spacing: -0.4px; flex: 1; }
+  .name .ry { font-weight: 900; color: rgba(255, 255, 255, 0.6); }
   .collapse { width: 36px; height: 36px; transition: transform 0.18s; flex-shrink: 0; }
   nav.collapsed .collapse { transform: rotate(180deg); }
   nav.collapsed .brand { flex-direction: column; height: auto; gap: 8px; padding-bottom: 10px; }
