@@ -48,7 +48,8 @@ pub struct UpdateCheck {
     pub available: bool,
     /// Why GitHub couldn't be checked, if it couldn't.
     pub error: Option<String>,
-    /// How this platform installs: "installer", "appimage", "deb", "dmg".
+    /// How this platform installs: "installer", "appimage", "deb", "dmg" (Apple
+    /// silicon) or "dmg-x64" (Intel Macs).
     pub method: &'static str,
 }
 
@@ -57,7 +58,11 @@ pub fn method() -> &'static str {
     if cfg!(target_os = "windows") {
         "installer"
     } else if cfg!(target_os = "macos") {
-        "dmg"
+        if cfg!(target_arch = "x86_64") {
+            "dmg-x64"
+        } else {
+            "dmg"
+        }
     } else if std::env::var_os("APPIMAGE").is_some() {
         "appimage"
     } else {
@@ -69,7 +74,9 @@ fn wants(method: &str, name: &str) -> bool {
     let n = name.to_lowercase();
     match method {
         "installer" => n.ends_with("-setup.exe"),
-        "dmg" => n.ends_with(".dmg"),
+        // Each Mac takes the installer built for its chip.
+        "dmg" => n.ends_with("_aarch64.dmg"),
+        "dmg-x64" => n.ends_with("_x64.dmg"),
         "appimage" => n.ends_with(".appimage"),
         _ => n.ends_with(".deb"),
     }
@@ -262,6 +269,15 @@ mod tests {
         assert_eq!((a.url.as_str(), a.sha256.as_deref()), ("w20", Some("abc")));
         assert_eq!(newest(&listing(), "deb").unwrap().build, 21);
         assert!(newest(&listing(), "dmg").is_none());
+    }
+
+    #[test]
+    fn each_mac_gets_its_own_installer() {
+        let l = json!([{"tag_name": "rust-build-60", "draft": false, "assets": [
+            {"name": "ryTunes_0.1.60_aarch64.dmg", "browser_download_url": "arm"},
+            {"name": "ryTunes_0.1.60_x64.dmg", "browser_download_url": "intel"}]}]);
+        assert_eq!(newest(&l, "dmg").unwrap().asset.unwrap().url, "arm");
+        assert_eq!(newest(&l, "dmg-x64").unwrap().asset.unwrap().url, "intel");
     }
 
     #[test]

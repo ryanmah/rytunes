@@ -1,5 +1,5 @@
 # Builds ryTunes for Windows (NSIS installer), Linux (.deb + AppImage) and
-# macOS (.dmg) and publishes them as a GitHub release tagged rust-build-N,
+# macOS (.dmg, Apple silicon and Intel) and publishes them as a GitHub release tagged rust-build-N,
 # which Settings → Update ryTunes looks for. ryTunes moved from the
 # rytunes-tauri branch of ryanmah/strawberry (builds 1–39) to ryanmah/rytunes,
 # whose builds continue the numbering from 40.
@@ -24,6 +24,8 @@ jobs:
           - os: windows-latest
           - os: ubuntu-22.04
           - os: macos-latest
+          # Intel Macs: built natively, so the bundled C libraries need no cross-compiling.
+          - os: macos-15-intel
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -81,6 +83,7 @@ jobs:
             echo '|---|---|'
             echo "| Windows 10 and 11 | \`ryTunes_${V}_x64-setup.exe\` |"
             echo "| macOS (Apple silicon) | \`ryTunes_${V}_aarch64.dmg\` |"
+            echo "| macOS (Intel) | \`ryTunes_${V}_x64.dmg\` |"
             echo "| Linux | \`ryTunes_${V}_amd64.AppImage\` or \`ryTunes_${V}_amd64.deb\` |"
             echo
             echo 'The `ryTunes-addon-*.zip` files are addons: install them in Settings → Addons → Install from file. The Qobuz, Tidal and Spotify addons use unofficial access to those services; read [Streaming services](https://ryanmah.github.io/rytunes/guide/streaming/) before using them.'

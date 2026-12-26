@@ -7,6 +7,7 @@ Download the file for your system from the
 |---|---|
 | Windows 10 and 11 | `ryTunes_<version>_x64-setup.exe` |
 | macOS (Apple silicon: M1 and later) | `ryTunes_<version>_aarch64.dmg` |
+| macOS (Intel) | `ryTunes_<version>_x64.dmg` |
 | Linux (any distribution) | `ryTunes_<version>_amd64.AppImage` |
 | Debian, Ubuntu, Mint, Pop!_OS | `ryTunes_<version>_amd64.deb` |
 
@@ -36,7 +37,8 @@ Terminal, then open it again:
 xattr -cr /Applications/ryTunes.app
 ```
 
-Intel Macs aren't supported yet.
+Not sure which Mac you have? Apple menu → **About This Mac**: "Chip: Apple M…"
+means Apple silicon; "Processor: … Intel" means Intel.
 
 ## Linux
 
