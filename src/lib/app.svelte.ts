@@ -90,6 +90,8 @@ class AppStore {
   version = $state(0);
 
   mvp = $state<MvpBar | null>(null);
+  /** Set up ryTunes (yt-dlp, Deno, ffmpeg) is open. */
+  setupOpen = $state(false);
   player = $state<PlayerState>({
     queue: [], index: null, playing: false, positionMs: 0, durationMs: 0,
     volume: 0.8, shuffle: false, repeat: 'off', error: null, loading: false,

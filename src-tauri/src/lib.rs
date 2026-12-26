@@ -17,6 +17,7 @@ mod ipod;
 mod shortcuts;
 mod matching;
 mod mvp;
+mod setup;
 mod tagging;
 mod scrobble;
 mod player;
@@ -831,6 +832,33 @@ fn mvp_ban(state: State<'_, AppState>, id: String, artist: Option<String>) {
 fn mvp_fullscreen(app: AppHandle, on: bool) -> Res<()> {
     let w = app.get_webview_window("main").ok_or("no window")?;
     w.set_fullscreen(on).map_err(err)
+}
+
+// ---- Set up ryTunes: the programs YouTube playback needs -----------------
+
+#[tauri::command]
+async fn setup_check(state: State<'_, AppState>) -> Res<Vec<setup::Tool>> {
+    let configured = state.yt_settings().ytdlp_path;
+    tauri::async_runtime::spawn_blocking(move || setup::check(Some(&configured))).await.map_err(err)
+}
+
+/// Installs yt-dlp, Deno or ffmpeg into ryTunes' tools folder. Progress goes
+/// out as "setup-progress" { id, percent, text }.
+#[tauri::command]
+async fn setup_install(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<setup::Tool> {
+    let configured = state.yt_settings().ytdlp_path;
+    tauri::async_runtime::spawn_blocking(move || {
+        let progress = |p: Option<u8>, text: &str| {
+            let _ = app.emit("setup-progress", serde_json::json!({ "id": id, "percent": p, "text": text }));
+        };
+        let r = setup::install(&id, Some(&configured), &progress);
+        if let Err(e) = &r {
+            log::warn!("setup: installing {id} failed: {e}");
+        }
+        r
+    })
+    .await
+    .map_err(err)?
 }
 
 #[tauri::command]
@@ -3253,6 +3281,8 @@ pub fn run() {
         .target(env_logger::Target::Pipe(log_target))
         .init();
     log::info!("ryTunes {} (build {:?}) on {}", env!("CARGO_PKG_VERSION"), update::current_build(), std::env::consts::OS);
+    // Before any other thread: a Mac app opened from the Dock doesn't get Terminal's PATH.
+    youtube::ytdlp::adopt_shell_path();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -3333,6 +3363,7 @@ pub fn run() {
                 shortcut_issues: Mutex::new(vec![]),
             });
             install_bundled(app.handle());
+            youtube::ytdlp::log_tools(Some(&app.state::<AppState>().yt_settings().ytdlp_path));
             // mVP's first videos, ready before it's opened.
             {
                 let h = app.handle().clone();
@@ -3369,6 +3400,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            setup_check,
+            setup_install,
             mvp_next,
             mvp_prepare,
             mvp_seen,

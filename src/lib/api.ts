@@ -241,6 +241,9 @@ export const api = {
   ytSettings: () => invoke<YtSettings>('yt_settings'),
   setYtSettings: (settings: YtSettings) => invoke<void>('set_yt_settings', { settings }),
   ytStatus: () => invoke<YtStatus>('yt_status'),
+  setupCheck: () => invoke<SetupTool[]>('setup_check'),
+  setupInstall: (id: string) => invoke<SetupTool>('setup_install', { id }),
+  setupProgress: (f: (p: { id: string; percent: number | null; text: string }) => void) => listen<{ id: string; percent: number | null; text: string }>('setup-progress', (e) => f(e.payload)),
   ytPlay: (tracks: YtTrack[], start: number, albumArtist = '') => invoke<void>('yt_play', { tracks, start, albumArtist }),
   ytEnqueue: (tracks: YtTrack[], next: boolean, albumArtist = '') => invoke<void>('yt_enqueue', { tracks, albumArtist, next }),
   libraryYoutubeIds: () => invoke<string[]>('library_youtube_ids'),
@@ -301,6 +304,9 @@ export interface UpdateCheck { current: number | null; latest: UpdateRelease | n
 export interface AssistantSetup { engine: '' | 'claude-code' | 'api'; claudeCode: string | null; hasApiKey: boolean; preferred: string }
 export interface AssistantEvent { turn: number; kind: 'status' | 'tool' | 'text' | 'done' | 'error'; tool?: string; input?: any; result?: any; text?: string }
 export interface ImportReport { added: number; skipped: number; failed: string[] }
+/** A program ryTunes uses for YouTube (Set up ryTunes). */
+export interface SetupTool { id: string; name: string; purpose: string; required: boolean; path: string | null; version: string | null; canInstall: boolean; manual: string }
+
 export interface MvpVideo { id: string; title: string; artist: string; year: number | null; durationSec: number; thumbnail: string; why: string }
 export const mvp = {
   next: (count: number) => invoke<MvpVideo[]>('mvp_next', { count }),

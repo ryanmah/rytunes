@@ -7,9 +7,16 @@ use std::process::Command;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
+/// Where ryTunes installs yt-dlp, Deno and ffmpeg itself (Set up ryTunes):
+/// its data folder's "tools". Always searched.
+pub fn tools_dir() -> Option<PathBuf> {
+    dirs::data_dir().map(|d| d.join("com.ryanmah.rytunes").join("tools"))
+}
+
 /// Places GUI apps often miss because they don't get the shell's PATH.
 fn extra_dirs() -> Vec<PathBuf> {
     let mut v = vec![];
+    v.extend(tools_dir());
     if let Ok(exe) = std::env::current_exe() {
         if let Some(d) = exe.parent() {
             v.push(d.to_path_buf());
@@ -19,6 +26,12 @@ fn extra_dirs() -> Vec<PathBuf> {
         if cfg!(target_os = "macos") {
             v.push("/opt/homebrew/bin".into());
             v.push("/usr/local/bin".into());
+            // Homebrew's own folders (if a formula isn't linked) and MacPorts.
+            for f in ["deno", "node", "ffmpeg", "yt-dlp"] {
+                v.push(format!("/opt/homebrew/opt/{f}/bin").into());
+                v.push(format!("/usr/local/opt/{f}/bin").into());
+            }
+            v.push("/opt/local/bin".into());
             for py in ["3.13", "3.12", "3.11"] {
                 v.push(home.join(format!("Library/Python/{py}/bin")));
             }
@@ -31,8 +44,133 @@ fn extra_dirs() -> Vec<PathBuf> {
             v.push(home.join("scoop/shims"));
         }
         v.push(home.join(".deno/bin"));
+        v.push(home.join(".bun/bin"));
+        v.push(home.join(".volta/bin"));
+        // nvm: the newest Node it has.
+        if let Ok(rd) = std::fs::read_dir(home.join(".nvm/versions/node")) {
+            let mut nodes: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("bin")).collect();
+            nodes.sort();
+            v.extend(nodes.into_iter().rev().take(1));
+        }
     }
     v
+}
+
+/// On a Mac, apps opened from the Dock or Finder get a bare PATH
+/// (/usr/bin:/bin:…), not the one Terminal has, so neither we nor yt-dlp
+/// (which looks for Deno itself) would see what Homebrew, Deno's installer or
+/// a shell profile set up. This asks the login shell for its PATH and adds it,
+/// with the usual install folders, to ours, which yt-dlp then inherits. Call
+/// once at start-up, before other threads start.
+pub fn adopt_shell_path() {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let before = dirs.len();
+    let shell = login_shell_path();
+    for d in shell.iter().flat_map(|p| std::env::split_paths(p).collect::<Vec<_>>()).chain(extra_dirs()) {
+        if d.is_dir() && !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    if let Ok(joined) = std::env::join_paths(&dirs) {
+        std::env::set_var("PATH", &joined);
+    }
+    log::info!("PATH: {} folders from the system, {} added{}", before, dirs.len() - before, if shell.is_some() { " (including your shell's)" } else { "" });
+}
+
+/// The PATH a login shell sets up (zsh's .zprofile and .zshrc), or None if
+/// the shell doesn't answer within a few seconds.
+fn login_shell_path() -> Option<String> {
+    use std::io::Read;
+    const MARK: &str = "__RYTUNES_PATH__";
+    let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".into());
+    let mut child = Command::new(&shell)
+        .args(["-ilc", &format!("printf '{MARK}%s{MARK}' \"$PATH\"")])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(25)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                log::info!("{shell} didn't report its PATH in time");
+                return None;
+            }
+        }
+    }
+    let mut out = String::new();
+    child.stdout.take()?.read_to_string(&mut out).ok()?;
+    let start = out.find(MARK)? + MARK.len();
+    let end = start + out[start..].find(MARK)?;
+    Some(out[start..end].to_string()).filter(|p| !p.is_empty())
+}
+
+/// Logs where yt-dlp, ffmpeg and a JavaScript runtime were found, for
+/// diagnosing a setup from the log.
+pub fn log_tools(configured_ytdlp: Option<&str>) {
+    let show = |p: Option<PathBuf>| p.map(|p| p.display().to_string()).unwrap_or_else(|| "not found".into());
+    log::info!(
+        "yt-dlp: {}; ffmpeg: {}; JavaScript runtime: {}",
+        show(find_ytdlp(configured_ytdlp)),
+        show(find("ffmpeg")),
+        find_js_runtime().map(|(n, p)| format!("{n} at {}", p.display())).unwrap_or_else(|| "not found".into())
+    );    if let Some(exe) = find_ytdlp(configured_ytdlp) {
+        let _ = run_args(&exe);
+    }
+}
+
+/// Extra arguments for this yt-dlp: since 2025.11 it needs a small solver
+/// script (EJS) alongside the JavaScript runtime to get past YouTube's
+/// checks. Installs that don't include it can fetch it from yt-dlp's own
+/// GitHub releases; ones that do use their copy. Older versions don't know
+/// the option, so it's only added for versions that do.
+pub fn run_args(exe: &Path) -> Vec<String> {
+    // Only matters with a JavaScript runtime to run the script.
+    if find_js_runtime().is_none() {
+        return vec![];
+    }
+    if remote_components_ok(exe) {
+        vec!["--remote-components".into(), "ejs:github".into()]
+    } else {
+        vec![]
+    }
+}
+
+/// Whether this yt-dlp has --remote-components. Asked once per yt-dlp, on
+/// another thread, so a download never waits for it: until the answer is in,
+/// the option is left out.
+fn remote_components_ok(exe: &Path) -> bool {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static KNOWN: OnceLock<Mutex<HashMap<PathBuf, Option<bool>>>> = OnceLock::new();
+    let known = KNOWN.get_or_init(Default::default);
+    let mut k = known.lock().unwrap();
+    match k.get(exe) {
+        Some(answer) => answer.unwrap_or(false),
+        None => {
+            k.insert(exe.to_path_buf(), None);
+            let exe = exe.to_path_buf();
+            std::thread::spawn(move || {
+                let ok = version(&exe).is_some_and(|v| has_remote_components(&v));
+                known.lock().unwrap().insert(exe, Some(ok));
+            });
+            false
+        }
+    }
+}
+
+/// yt-dlp 2025.11.12 and later have --remote-components.
+fn has_remote_components(version: &str) -> bool {
+    let n: Vec<u32> = version.split('.').take(3).filter_map(|x| x.trim().parse().ok()).collect();
+    n.len() == 3 && (n[0], n[1], n[2]) >= (2025, 11, 12)
 }
 
 pub fn find(name: &str) -> Option<PathBuf> {
@@ -85,9 +223,36 @@ pub fn kill_tree(child: &mut std::process::Child) {
     let _ = child.kill();
 }
 
+/// yt-dlp's version, or None if it can't say within a few seconds.
 pub fn version(ytdlp: &Path) -> Option<String> {
-    let out = command(ytdlp).arg("--version").output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    output_within(ytdlp, &["--version"], std::time::Duration::from_secs(8)).map(|o| o.trim().to_string())
+}
+
+/// Runs a program and returns what it printed, if it finishes successfully
+/// within `limit` (a stuck one is stopped).
+pub fn output_within(exe: &Path, args: &[&str], limit: std::time::Duration) -> Option<String> {
+    use std::io::Read;
+    let mut child = command(exe).args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    // Read as it runs, so a chatty program can't fill the pipe and stall.
+    let reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = out.read_to_string(&mut s);
+        s
+    });
+    let deadline = std::time::Instant::now() + limit;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(25)),
+            _ => {
+                kill_tree(&mut child);
+                return None;
+            }
+        }
+    };
+    let text = reader.join().ok()?;
+    status.success().then_some(text)
 }
 
 /// What to try in turn when YouTube refuses: yt-dlp's default, then
@@ -165,6 +330,26 @@ pub fn common_args(cookies_from_browser: &str, attempt: usize) -> Vec<String> {
         a.extend(["--js-runtimes".into(), format!("{name}:{}", path.to_string_lossy())]);
     }
     a
+}
+
+#[cfg(test)]
+mod path_tests {
+    #[test]
+    fn remote_components_by_version() {
+        assert!(super::has_remote_components("2025.11.12"));
+        assert!(super::has_remote_components("2025.12.08.233116"));
+        assert!(super::has_remote_components("2026.1.3"));
+        assert!(!super::has_remote_components("2025.10.22"));
+        assert!(!super::has_remote_components("nightly"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn asks_the_login_shell_for_its_path() {
+        let p = super::login_shell_path().expect("the shell answered");
+        assert!(p.contains("/bin"), "{p}");
+        assert!(!p.contains("__RYTUNES_PATH__"));
+    }
 }
 
 /// Adds a hint about what to do for the errors people actually hit.

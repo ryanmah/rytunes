@@ -28,6 +28,7 @@
   import SearchPage from './components/SearchPage.svelte';
   import RadioPage from './components/RadioPage.svelte';
   import AddonPage from './components/AddonPage.svelte';
+  import SetupDialog from './components/SetupDialog.svelte';
   import MvpPage from './components/MvpPage.svelte';
   import AssistantPage from './components/AssistantPage.svelte';
   import PodcastsPage from './components/PodcastsPage.svelte';
@@ -157,6 +158,7 @@
   {/if}
 </div>
 <ContextMenu />
+<SetupDialog />
 <Overlays />
 
 {#if app.dialog?.kind === 'tags'}

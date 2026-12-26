@@ -431,6 +431,7 @@ fn watchdog(child: Arc<Mutex<std::process::Child>>, activity: Arc<Mutex<std::tim
 pub fn run_capture(exe: &Path, args: &[String], timeout: Duration) -> std::result::Result<String, String> {
     let mut child = ytdlp::command(exe)
         .args(args)
+        .args(ytdlp::run_args(exe))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .stdin(Stdio::null())
@@ -475,6 +476,7 @@ fn wait_exit(child: &Arc<Mutex<std::process::Child>>) -> std::process::ExitStatu
 pub fn run_ytdlp(exe: &Path, args: &[String], stall: Duration, mut progress: impl FnMut(u8)) -> std::result::Result<Option<PathBuf>, String> {
     let mut child = ytdlp::command(exe)
         .args(args)
+        .args(ytdlp::run_args(exe))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .stdin(Stdio::null())

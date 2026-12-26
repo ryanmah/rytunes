@@ -22,6 +22,7 @@
       {/if}
       <button onclick={() => app.navigate({ page: 'settings', section: 'youtube' })}>Settings → YouTube Music</button>.
     </div>
+    <button class="setup" onclick={() => (app.setupOpen = true)}>Set up…</button>
   </div>
 {/if}
 
@@ -33,4 +34,6 @@
   .banner :global(svg) { color: var(--accent-badge-text); flex-shrink: 0; margin-top: 1px; }
   code { background: rgba(255, 255, 255, 0.08); padding: 1px 6px; border-radius: 4px; font-size: 12px; user-select: text; }
   button { text-decoration: underline; font-weight: 600; }
+  .banner > div { flex: 1; }
+  .setup { text-decoration: none; flex-shrink: 0; align-self: center; background: #fff; color: #000; border-radius: 999px; padding: 6px 14px; font-size: 12.5px; font-weight: 700; }
 </style>

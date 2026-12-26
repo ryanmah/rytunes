@@ -10,14 +10,22 @@ isn't signed with a paid certificate yet.
 
 ## YouTube Music
 
-**Songs won't play or download, and ryTunes mentions yt-dlp.** Install
-[yt-dlp](install.md#optional-helpers). If it's installed somewhere ryTunes
-doesn't look, set its location in **Settings → YouTube Music**.
+**Songs won't play or download, or ryTunes says yt-dlp or a JavaScript
+runtime is missing.** Open **Settings → YouTube Music → Set up…** and install
+what's missing ([Set up ryTunes](install.md#set-up-rytunes)). It shows where
+each program was found, so you can see whether ryTunes sees the one you
+installed. If yt-dlp is somewhere ryTunes doesn't look, set its location in
+**Settings → YouTube Music**.
 
-**Downloads fail with HTTP 403.** YouTube is refusing yt-dlp. Update yt-dlp
-first (`yt-dlp -U`, `brew upgrade yt-dlp` or `pipx upgrade yt-dlp`). If it
-keeps happening, turn on **Cookies from browser** in **Settings → YouTube
-Music**.
+**Downloads fail with HTTP 403.** YouTube is refusing yt-dlp. Check Set up
+first: without Deno (or Node.js), YouTube refuses most downloads. Then update
+yt-dlp (`yt-dlp -U`, `brew upgrade yt-dlp` or `pipx upgrade yt-dlp`; one
+installed by ryTunes can be reinstalled from Set up). If it keeps happening,
+turn on **Cookies from browser** in **Settings → YouTube Music**.
+
+**Which programs did ryTunes find?** The log (**Settings → Update ryTunes →
+Show log file**) lists where yt-dlp, ffmpeg and the JavaScript runtime were
+found each time ryTunes starts.
 
 **MP3 or Opus downloads fail.** Those need [ffmpeg](install.md#optional-helpers).
 M4A doesn't.

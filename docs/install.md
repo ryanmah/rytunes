@@ -57,23 +57,33 @@ sudo apt install ./ryTunes_*_amd64.deb
 
 ## Optional helpers
 
-ryTunes plays your own music on its own. Two free command-line tools add more:
+ryTunes plays your own music on its own. Three free programs add YouTube:
 
-| Tool | Needed for |
+| Program | Needed for |
 |---|---|
-| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Playing and downloading from YouTube Music, and addon items hosted on SoundCloud, Mixcloud or Bandcamp. |
-| [ffmpeg](https://ffmpeg.org/) | Saving YouTube Music downloads as MP3 or Opus (M4A needs nothing extra). |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Playing and downloading from YouTube Music (and mVP), and addon items hosted on SoundCloud, Mixcloud or Bandcamp. |
+| [Deno](https://deno.com/) | Letting yt-dlp answer YouTube's checks. Without it, YouTube refuses most downloads (HTTP 403). Node.js works too. |
+| [ffmpeg](https://ffmpeg.org/) | Saving downloads as MP3 or Opus, and mVP videos in up to 1080p. Recommended. |
 
-Install them with your system's package manager:
+### Set up ryTunes
 
-| System | Command |
-|---|---|
-| Windows | `winget install yt-dlp.yt-dlp Gyan.FFmpeg` |
-| macOS | `brew install yt-dlp ffmpeg` |
-| Linux | `pipx install yt-dlp` and `sudo apt install ffmpeg` (or your distribution's equivalent) |
+The first time ryTunes starts without them, **Set up ryTunes** opens and shows
+which are missing. Press **Install** next to each (or **Install all
+missing**): ryTunes downloads the official build for your computer into its
+own data folder (`tools`) and checks it runs. No Terminal or Homebrew needed.
+Open it again any time from **Settings → YouTube Music → Set up…**.
 
-ryTunes finds them automatically. If it doesn't, set yt-dlp's location in
-**Settings → YouTube Music**.
+| | yt-dlp | Deno | ffmpeg |
+|---|---|---|---|
+| macOS (Intel and Apple silicon) | One click | One click | One click ([signed builds](https://ffmpeg.martin-riedl.de/)) |
+| Windows | One click | One click | One click ([BtbN builds](https://github.com/BtbN/FFmpeg-Builds)) |
+| Linux | One click | One click | `sudo apt install ffmpeg` |
+
+Programs you've installed yourself (Homebrew, winget, pipx…) are found and
+used as they are. On a Mac, ryTunes also looks wherever your Terminal does, so
+anything installed from Terminal is found even when ryTunes is opened from the
+Dock. To use a particular yt-dlp, set its location in **Settings → YouTube
+Music**.
 
 ## First run
 

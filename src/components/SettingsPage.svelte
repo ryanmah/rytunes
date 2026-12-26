@@ -434,6 +434,7 @@
         <span class:ok={!!status.ytdlp}>{#if status.ytdlp}<Check size={13} />{:else}<X size={13} />{/if} yt-dlp {status.version ?? (status.ytdlp ? '' : 'not found')}</span>
         <span class:ok={!!status.jsRuntime}>{#if status.jsRuntime}<Check size={13} />{:else}<X size={13} />{/if} JavaScript runtime {status.jsRuntime ?? 'not found'}</span>
         <span class:ok={!!status.ffmpeg}>{#if status.ffmpeg}<Check size={13} />{:else}<X size={13} />{/if} ffmpeg {status.ffmpeg ? '' : 'not found (needed for Opus/MP3)'}</span>
+        <button class="pill" onclick={() => (app.setupOpen = true)}>Set up…</button>
       </div>
     {/if}
     {#if yt}
