@@ -57,3 +57,13 @@ results. Ctrl/⌘+F jumps to the search box.
 ryTunes scans your music folder each time it starts. If you add files while
 it's running, use **Settings → Collection → Rescan now**. The sidebar can be
 rearranged by dragging; right-click a section heading to reset it.
+
+## New from your artists
+
+Home shows recent and upcoming albums and EPs by the artists you listen to. ryTunes picks the 40 artists you play most, have favourited or played lately, and looks them up on [MusicBrainz](https://musicbrainz.org), which has exact release dates.
+
+- **What shows:** studio albums and EPs out in the last four months, and ones due in the next two months (marked *Coming soon*). Compilations, live albums and albums already in your library are left out.
+- **Opening one:** click it to open the album on YouTube Music. If ryTunes can't find that exact album, it opens a YouTube Music search instead. Right-click for *Find in* to look in your library or an addon.
+- **How often:** ryTunes checks once a day in the background, about one artist a second, and keeps the list, so Home shows it straight away. Hover over an album to see why it's there.
+
+An artist with a common name may not be found, since ryTunes only uses a MusicBrainz match it's sure of. Release dates come from MusicBrainz and can be late for new or smaller releases.

@@ -9,6 +9,7 @@ import { radio, homeCountry } from './radio.svelte';
 /** Every page's data, by key. */
 export const pageData = {
   home: () => pre.load('home', api.home),
+  newReleases: () => pre.load('newReleases', api.newReleases),
   tracks: () => pre.load('tracks', api.allTracks),
   artists: () => pre.load('artists', api.artists),
   smart: (k: SmartKind) => pre.load(`smart:${k}`, () => api.smart(k)),
@@ -60,7 +61,7 @@ class Precache {
   /** Library pages: cheap, local. */
   private warmLibrary() {
     const quiet = (p: Promise<unknown>) => p.catch((e) => console.warn('precache', e));
-    for (const p of [pageData.home(), pageData.tracks(), pageData.artists(), pageData.podcasts(), pageData.savedPodcasts(), pageData.devices()]) quiet(p);
+    for (const p of [pageData.home(), pageData.newReleases(), pageData.tracks(), pageData.artists(), pageData.podcasts(), pageData.savedPodcasts(), pageData.devices()]) quiet(p);
     for (const k of ['newest', 'mostPlayed', 'neverPlayed', 'favourites'] as SmartKind[]) quiet(pageData.smart(k));
     for (const p of app.playlists.slice(0, 50)) quiet(pageData.playlist(p.id));
     for (const p of app.aiPlaylists.slice(0, 20)) quiet(pageData.aiPlaylist(p.id));

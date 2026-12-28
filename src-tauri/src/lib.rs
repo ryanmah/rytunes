@@ -17,6 +17,7 @@ mod ipod;
 mod shortcuts;
 mod matching;
 mod mvp;
+mod new_releases;
 mod setup;
 mod tagging;
 mod scrobble;
@@ -859,6 +860,51 @@ async fn setup_install(app: AppHandle, state: State<'_, AppState>, id: String) -
     })
     .await
     .map_err(err)?
+}
+
+// ---- New from your artists ---------------------------------------------
+
+fn owned_albums(state: &AppState) -> std::collections::HashSet<(String, String)> {
+    state.library.lock().albums().unwrap_or_default().into_iter().map(|a| (mvp::norm(&a.artist), mvp::norm(&a.title))).collect()
+}
+
+/// Recent and upcoming albums by the artists you listen to, as last checked.
+/// Checks again in the background once a day; "new-releases" events bring the
+/// list as it fills in.
+#[tauri::command]
+async fn new_releases(app: AppHandle, state: State<'_, AppState>) -> Res<Vec<new_releases::Release>> {
+    let dir = app.path().app_data_dir().map_err(err)?;
+    let store = new_releases::load(&dir);
+    let shown = new_releases::shown(&store, &owned_albums(&state));
+    if store.checked_day < new_releases::today() {
+        refresh_new_releases(app.clone());
+    }
+    Ok(shown)
+}
+
+fn refresh_new_releases(app: AppHandle) {
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let profile = state.library.lock().listening_profile(60);
+        if let (Ok(dir), Ok(profile)) = (app.path().app_data_dir(), profile) {
+            let seeds = mvp::seeds_from_profile(&profile);
+            if !seeds.is_empty() {
+                let owned = owned_albums(&state);
+                let store = new_releases::refresh(new_releases::load(&dir), seeds, |partial| {
+                    let _ = app.emit("new-releases", new_releases::shown(partial, &owned));
+                })
+                .await;
+                new_releases::save(&dir, &store);
+                let _ = app.emit("new-releases", new_releases::shown(&store, &owned));
+                log::info!("new releases: {} found", store.releases.len());
+            }
+        }
+        RUNNING.store(false, Ordering::SeqCst);
+    });
 }
 
 #[tauri::command]
@@ -3430,6 +3476,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            new_releases,
             setup_check,
             setup_install,
             mvp_next,

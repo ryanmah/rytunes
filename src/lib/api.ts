@@ -119,6 +119,8 @@ export interface SyncPlan { tracks: number; bytesTotal: number; toCopy: number; 
 export interface SyncProgress { done: number; total: number; bytesDone: number; bytesTotal: number; current: string }
 export interface SyncReport { copied: number; skipped: number; removed: number; playlists: number; failed: string[]; cancelled: boolean }
 
+/** A recent or upcoming album or EP by an artist you listen to (MusicBrainz). */
+export interface NewRelease { id: string; title: string; artist: string; kind: string; date: string; cover: string; why: string }
 export interface HomeData { recentlyAdded: Album[]; recentlyPlayed: Album[]; recentTracks: Track[] }
 export interface Suggestion { kind: 'artist' | 'album' | 'track'; text: string; detail: string; id: string }
 export interface LibrarySearch { albums: Album[]; artists: ArtistSummary[]; tracks: Track[] }
@@ -130,6 +132,7 @@ export interface ScanReport { scanned: number; addedOrUpdated: number; removed: 
 
 export const api = {
   libraryInfo: () => invoke<LibraryInfo>('library_info'),
+  newReleases: () => invoke<NewRelease[]>('new_releases'),
   setLibraryFolder: (path: string) => invoke<void>('set_library_folder', { path }),
   rescan: () => invoke<void>('rescan'),
   albums: () => invoke<Album[]>('albums'),
@@ -321,6 +324,7 @@ export const mvp = {
 };
 
 export const events = {
+  newReleases: (f: (r: NewRelease[]) => void) => listen<NewRelease[]>('new-releases', (e) => f(e.payload)),
   /** Short notices from background jobs (addon downloads, upgrades). */
   notify: (f: (msg: string) => void) => listen<string>('notify', (e) => f(e.payload)),
   assistant: (f: (e: AssistantEvent) => void) => listen<AssistantEvent>('assistant-event', (e) => f(e.payload)),
