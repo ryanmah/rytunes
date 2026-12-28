@@ -281,6 +281,8 @@ export const api = {
   innioasisFlashCancel: () => invoke<void>('innioasis_flash_cancel'),
   innioasisRebornRadio: () => invoke<{ path: string; targets: string[] }>('innioasis_reborn_radio'),
   innioasisCopyRadio: (path: string, target: string) => invoke<void>('innioasis_copy_radio', { path, target }),
+  /** Copies system.img to a Y2 running Reborn over MTP and waits for it to be installed. */
+  innioasisPushRadio: () => invoke<'installed' | 'copied'>('innioasis_push_radio'),
   ipodDetect: () => invoke<{ ipods: Ipod[]; unmounted: boolean }>('ipod_detect'),
   ipodRockboxBuilds: (target: string) => invoke<RockboxBuild[]>('ipod_rockbox_builds', { target }),
   ipodInstallRockbox: (root: string, build: RockboxBuild) => invoke<void>('ipod_install_rockbox', { root, build }),
@@ -325,6 +327,7 @@ export const events = {
   cleanupProposals: (f: () => void) => listen('cleanup-proposals', () => f()),
   innioasisProgress: (f: (p: { url: string; done: number; total: number }) => void) => listen<{ url: string; done: number; total: number }>('innioasis-progress', (e) => f(e.payload)),
   innioasisFlash: (f: (e: FlashEvent) => void) => listen<FlashEvent>('innioasis-flash', (e) => f(e.payload)),
+  innioasisRadio: (f: (e: { stage: 'download' | 'copy' | 'installing'; done: number; total: number }) => void) => listen<{ stage: 'download' | 'copy' | 'installing'; done: number; total: number }>('innioasis-radio', (e) => f(e.payload)),
   ipodProgress: (f: (p: { done: number; total: number }) => void) => listen<{ done: number; total: number }>('ipod-progress', (e) => f(e.payload)),
   coverChanged: (f: (albumId: string) => void) => listen<string>('cover-changed', (e) => f(e.payload)),
   importProgress: (f: (p: { done: number; total: number; current: string | null }) => void) => listen<{ done: number; total: number; current: string | null }>('import-progress', (e) => f(e.payload)),

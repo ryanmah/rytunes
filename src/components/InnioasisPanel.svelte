@@ -43,7 +43,8 @@
     const t = setInterval(poll, 3000);
     const un = events.innioasisProgress((p) => (progress[p.url] = { done: p.done, total: p.total }));
     const un2 = events.innioasisFlash(onFlash);
-    return () => { clearInterval(t); un.then((f) => f()); un2.then((f) => f()); };
+    const un3 = events.innioasisRadio((e) => { if (radio && (radio.stage === 'download' || radio.stage === 'copy' || radio.stage === 'installing')) { radio.stage = e.stage; radio.done = e.done; radio.total = e.total; } });
+    return () => { clearInterval(t); un.then((f) => f()); un2.then((f) => f()); un3.then((f) => f()); };
   });
 
   async function setModel(m: 'Y1' | 'Y2') {
@@ -121,32 +122,48 @@
     const path = await get(p, r);
     if (!path) return;
     flash = { key: r.url, name: p.name, step: 'Getting ready', action: '', percent: 0, log: [], writing: false, reborn };
+    // Reborn's Wi-Fi and Bluetooth files: fetched while it installs.
+    if (reborn) api.innioasisRebornRadio().catch(() => {});
     try {
       await api.innioasisFlash(path, model);
       flash.done = true;
       flash.percent = 100;
+      // Copied over by themselves once the player comes up running Reborn.
+      if (reborn) radio = { stage: 'waiting', done: 0, total: 0, restart: 0 };
     } catch (e) { flash.error = String(e); }
   }
   async function stopFlash() {
     if (flash?.writing && !(await ask('The player is being written to. Stopping now can leave it unable to start until you install firmware again. Stop anyway?', { title: 'Stop installing', kind: 'warning', okLabel: 'Stop' }))) return;
     await api.innioasisFlashCancel();
   }
-  // Y2 Reborn's Wi-Fi and Bluetooth come from the stock package's system.img.
-  let radio = $state<{ busy: boolean; path?: string; targets: string[]; copied?: string; error?: string } | null>(null);
-  async function getRadio() {
-    radio = { busy: true, targets: [] };
-    try {
-      const r = await api.innioasisRebornRadio();
-      radio = { busy: false, path: r.path, targets: r.targets };
-    } catch (e) { radio = { busy: false, targets: [], error: String(e) }; }
+  // Y2 Reborn's Wi-Fi and Bluetooth come from the stock package's system.img,
+  // which goes in Internal Storage → Firmware. ryTunes copies it over MTP as
+  // soon as the player shows up running Reborn; Reborn installs it and deletes it.
+  // After a fresh install Reborn wants one restart first: `restart` counts it
+  // (0: not seen yet, 1: seen running, 2: gone for the restart).
+  type Radio = { stage: 'waiting' | 'download' | 'copy' | 'installing' | 'installed' | 'copied' | 'error'; done: number; total: number; error?: string; path?: string; restart?: 0 | 1 | 2 };
+  let radio = $state<Radio | null>(null);
+  async function pushRadio() {
+    if (!radio) return;
+    radio.stage = 'download'; radio.error = undefined; radio.done = 0; radio.total = 0;
+    try { radio.stage = await api.innioasisPushRadio(); }
+    catch (e) {
+      radio.stage = 'error';
+      radio.error = String(e);
+      // For copying by hand.
+      try { radio.path = (await api.innioasisRebornRadio()).path; } catch { /* the error says why */ }
+    }
   }
-  async function copyRadio(target: string) {
-    if (!radio?.path) return;
-    radio.busy = true;
-    try { await api.innioasisCopyRadio(radio.path, target); radio.copied = target; }
-    catch (e) { app.notify(String(e)); }
-    finally { radio.busy = false; }
-  }
+  // Waiting, and the player is up running Reborn (after its restart): go.
+  $effect(() => {
+    if (radio?.stage !== 'waiting') return;
+    const up = detected.system === 'Y2 Reborn';
+    const r = radio.restart;
+    if (r === 0 && up) radio.restart = 1;
+    else if (r === 1 && !up) radio.restart = 2;
+    else if ((r === undefined || r === 2) && up) untrack(() => pushRadio());
+  });
+  function startRadio() { radio = { stage: 'waiting', done: 0, total: 0 }; }
 
   async function openUpdater() {
     try { await api.innioasisInstall('', model, '', ''); } catch (e) { app.notify(String(e)); }
@@ -166,6 +183,44 @@
     : { text: 'Firmware for your player, ready when you plug it in', on: false },
   );
 </script>
+
+{#snippet radioBox(rd: Radio)}
+  <div class="flash radio" class:ok={rd.stage === 'installed'} class:bad={rd.stage === 'error'}>
+    <div class="fl-title">
+      {#if rd.stage === 'installed'}<Check size={14} /> Wi-Fi and Bluetooth are ready
+      {:else if rd.stage === 'error'}<TriangleAlert size={14} /> Wi-Fi and Bluetooth: not copied yet
+      {:else if rd.stage === 'waiting'}<Wifi size={14} /> Wi-Fi and Bluetooth: waiting for the player
+      {:else}<LoaderCircle size={14} class="spin" /> Setting up Wi-Fi and Bluetooth{/if}
+    </div>
+    {#if rd.stage === 'waiting'}
+      <div class="fl-sub">
+        {#if rd.restart === 1}Reborn is running. When <b>Setting up storage</b> has finished, restart the player once (keep it plugged in); ryTunes copies the files when it's back.
+        {:else if rd.restart === 2}Waiting for the player to come back after its restart…
+        {:else}Turn the player on and keep it plugged in. When <b>Setting up storage</b> has finished, restart it once. ryTunes then copies the Wi-Fi and Bluetooth files from the stock firmware by itself.{/if}
+      </div>
+      {#if detected.system === 'Y2 Reborn'}<div class="actions"><button class="pill small" onclick={pushRadio}>Already restarted? Copy now</button></div>{/if}
+    {:else if rd.stage === 'download'}
+      <div class="bar"><span style:width="{rd.total ? Math.round((rd.done / rd.total) * 100) : 0}%"></span></div>
+      <div class="fl-sub">{rd.total ? `Getting system.img from the stock firmware: ${fmtBytes(rd.done)} of ${fmtBytes(rd.total)}` : 'Getting system.img from the stock firmware…'}</div>
+    {:else if rd.stage === 'copy'}
+      <div class="bar"><span style:width="{rd.total ? Math.round((rd.done / rd.total) * 100) : 0}%"></span></div>
+      <div class="fl-sub">{rd.total ? `Copying to the player's Firmware folder: ${fmtBytes(rd.done)} of ${fmtBytes(rd.total)}. Leave it plugged in.` : 'Opening the player…'}</div>
+    {:else if rd.stage === 'installing'}
+      <div class="fl-sub">Copied. Reborn is installing it (10 to 20 seconds); leave the player plugged in.</div>
+    {:else if rd.stage === 'installed'}
+      <div class="fl-sub">Reborn installed them. Connect in Settings → System → Network → Wi-Fi (2.4 GHz networks), and pair headphones in Settings → Bluetooth.</div>
+    {:else if rd.stage === 'copied'}
+      <div class="fl-sub"><Check size={12} /> Copied to the player's Firmware folder. Reborn installs it within a minute and shows "Wi-Fi and Bluetooth are ready".</div>
+    {:else if rd.stage === 'error'}
+      <div class="fl-sub err">{rd.error}</div>
+      <div class="actions">
+        <button class="pill small selected" onclick={pushRadio}>Try again</button>
+        {#if rd.path}<button class="pill small" onclick={() => revealItemInDir(rd.path!)}><FolderOpen size={12} /> Show system.img</button>{/if}
+      </div>
+      {#if rd.path}<div class="fl-sub">Or copy it by hand: drag system.img into a folder called <b>Firmware</b> at the top of the player's Internal Storage{navigator.platform.startsWith('Mac') ? ' (on a Mac, with OpenMTP)' : ''}.</div>{/if}
+    {/if}
+  </div>
+{/snippet}
 
 {#snippet card(p: FirmwarePackage)}
   {@const r = release(p)}
@@ -244,32 +299,7 @@
           {/if}
           {#if flash.log.length && !flash.done}<pre class="notes small">{flash.log.join('\n')}</pre>{/if}
         </div>
-        {#if flash.done && flash.reborn}
-          <div class="flash radio">
-            <div class="fl-title"><Wifi size={14} /> Wi-Fi and Bluetooth</div>
-            <div class="fl-sub">Reborn plays music straight away. For Wi-Fi and Bluetooth it needs system.img from the stock Y2 firmware 3.2.0-fm, copied once into the player's <b>Firmware</b> folder (restart the player once first, then plug it in).</div>
-            {#if !radio}
-              <button class="pill small selected" onclick={getRadio}><Download size={12} /> Get system.img</button>
-            {:else if radio.busy && !radio.path}
-              {@const pr = progress['https://github.com/y1-community/y1-stock-rom/releases/download/3.2.0-fm/rom_y2.zip']}
-              <div class="bar"><span style:width="{pr?.total ? Math.round((pr.done / pr.total) * 100) : 0}%"></span></div>
-              <div class="fl-sub">{pr ? `Downloading the stock firmware: ${fmtBytes(pr.done)} of ${fmtBytes(pr.total)}` : 'Starting…'}</div>
-            {:else if radio.error}
-              <div class="fl-sub err">{radio.error} <button class="link" onclick={getRadio}>Try again</button></div>
-            {:else if radio.path}
-              {#if radio.copied}
-                <div class="fl-sub"><Check size={12} /> Copied to {radio.copied}. The player sets up Wi-Fi and Bluetooth in a few seconds.</div>
-              {:else}
-                <div class="actions">
-                  {#each radio.targets as t (t)}<button class="pill small selected" disabled={radio.busy} onclick={() => copyRadio(t)}>Copy to {t}</button>{/each}
-                  <button class="pill small" onclick={() => revealItemInDir(radio!.path!)}><FolderOpen size={12} /> Show system.img</button>
-                  <button class="pill small ghost" onclick={getRadio}>Look for the player again</button>
-                </div>
-                {#if !radio.targets.length}<div class="fl-sub">The player shows up over MTP, which ryTunes can't write to: drag system.img into its Firmware folder (Internal Storage → Firmware, or Firmware on the SD card).</div>{/if}
-              {/if}
-            {/if}
-          </div>
-        {/if}
+        {#if flash.done && flash.reborn && radio}{@render radioBox(radio)}{/if}
       {/if}
       {#if openNotes[p.repo + r.tag]}<pre class="notes">{r.notes}</pre>{/if}
     {:else if !p.error}
@@ -297,6 +327,16 @@
     {#if forced && detected.state === 'none'}<button class="pill small ghost" onclick={() => (forced = false)}>Hide</button>{/if}
     <button class="icon-btn" title="Check for new firmware" onclick={() => loadCatalogue(true)}><RotateCw size={14} class={loading ? 'spin' : ''} /></button>
   </div>
+  {#if detected.system === 'Y2 Reborn' && !flash?.reborn}
+    {#if radio}{@render radioBox(radio)}
+    {:else}
+      <div class="flash radio">
+        <div class="fl-title"><Wifi size={14} /> Wi-Fi and Bluetooth</div>
+        <div class="fl-sub">Reborn needs the Wi-Fi and Bluetooth files from the stock firmware, once. ryTunes can copy them to the player now.</div>
+        <div class="actions"><button class="pill small selected" onclick={startRadio}><Wifi size={12} /> Set up Wi-Fi and Bluetooth</button></div>
+      </div>
+    {/if}
+  {/if}
 
   {#if detected.state === 'on'}
     <p class="hint">To install firmware, Innioasis Updater will ask you to switch the player off and plug it back in.</p>

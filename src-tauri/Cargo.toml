@@ -53,9 +53,15 @@ trash = "5"
 symphonia = { version = "0.5", default-features = false, features = ["ogg", "mkv"] }
 symphonia-adapter-libopus = "0.2"
 nusb = "0.2.5"
+# Copying files to players that show up over MTP (Y2 Reborn's Wi-Fi and Bluetooth files).
+mtp-rs = "0.43"
+bytes = "1"
+futures-timer = "3"
 
 [dev-dependencies]
 tempfile = "3"
+# A pretend MTP player (a folder) for testing the copy to Y2 Reborn.
+mtp-rs = { version = "0.43", features = ["virtual-device"] }
 
 [profile.release]
 codegen-units = 1

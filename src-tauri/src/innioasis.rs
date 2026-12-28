@@ -822,9 +822,164 @@ pub fn reborn_radio_firmware(mut progress: impl FnMut(u64, u64)) -> Result<PathB
     Ok(out)
 }
 
+/// How copying the Wi-Fi and Bluetooth files went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RadioOutcome {
+    /// Reborn took the file (it deletes it once the firmware is installed).
+    Installed,
+    /// Copied; Reborn hadn't taken it yet when we stopped watching.
+    Copied,
+}
+
+/// Opens the Y2 running Reborn over MTP. On a Mac, the system's camera service
+/// (ptpcamerad) grabs MTP players as they connect; it's stopped for a moment so
+/// ryTunes can open the player (macOS starts it again by itself).
+async fn open_reborn_mtp() -> Result<mtp_rs::mtp::MtpDevice> {
+    use mtp_rs::mtp::MtpDevice;
+    let info = MtpDevice::list_devices_with_known(&[REBORN])
+        .map_err(|e| anyhow!("couldn't look for the player: {e}"))?
+        .into_iter()
+        .find(|d| (d.vendor_id, d.product_id) == REBORN)
+        .ok_or_else(|| anyhow!("the player isn't connected. Turn it on, let Reborn start, then plug it in"))?;
+    let mut last = None;
+    for attempt in 0..8 {
+        match MtpDevice::open_by_location(info.location_id).await {
+            Ok(d) => return Ok(d),
+            Err(e) if e.is_exclusive_access() && cfg!(target_os = "macos") => {
+                if attempt == 0 {
+                    log::info!("innioasis: macOS's camera service has the player; stopping it for a moment");
+                }
+                let _ = std::process::Command::new("pkill").args(["-x", "ptpcamerad"]).status();
+                last = Some(e);
+                futures_timer::Delay::new(std::time::Duration::from_millis(400)).await;
+            }
+            Err(e) => {
+                last = Some(e);
+                futures_timer::Delay::new(std::time::Duration::from_millis(800)).await;
+            }
+        }
+    }
+    let e = last.map(|e| e.to_string()).unwrap_or_default();
+    if cfg!(target_os = "macos") {
+        bail!("another app is using the player ({e}). Quit OpenMTP or Android File Transfer if they're open, then try again");
+    }
+    bail!("couldn't open the player ({e})")
+}
+
+/// Copies system.img into Firmware/ on the Y2's Internal Storage over MTP,
+/// as Reborn wants for its Wi-Fi and Bluetooth, then watches for Reborn to take
+/// it (up to two minutes). `progress` gets bytes sent and the total.
+pub async fn push_radio_firmware(img: &Path, progress: impl FnMut(u64, u64) + Send) -> Result<RadioOutcome> {
+    std::fs::metadata(img).map_err(|e| anyhow!("system.img is missing ({e})"))?;
+    let dev = open_reborn_mtp().await?;
+    push_radio_to(&dev, img, Duration::from_secs(120), progress).await
+}
+
+/// The copy itself, to an open player; then up to `watch` for Reborn to take it.
+async fn push_radio_to(dev: &mtp_rs::mtp::MtpDevice, img: &Path, watch: Duration, mut progress: impl FnMut(u64, u64) + Send) -> Result<RadioOutcome> {
+    use std::io::Read;
+    use std::ops::ControlFlow;
+    let size = std::fs::metadata(img).map_err(|e| anyhow!("system.img is missing ({e})"))?.len();
+    let storages = dev.storages().await.map_err(|e| anyhow!("couldn't read the player's storage: {e}"))?;
+    // Internal Storage, not the SD card.
+    let storage = storages
+        .iter()
+        .find(|s| s.info().description.to_lowercase().contains("internal"))
+        .or_else(|| storages.first())
+        .ok_or_else(|| anyhow!("the player shows no storage yet. Wait for \"Setting up storage\" to finish, restart it, then try again"))?;
+    let root = storage.list_objects(None).await.map_err(|e| anyhow!("couldn't list the player's files: {e}"))?;
+    let folder = match root.iter().find(|o| o.is_folder() && o.filename.eq_ignore_ascii_case("Firmware")) {
+        Some(f) => f.handle,
+        None => storage.create_folder(None, "Firmware").await.map_err(|e| anyhow!("couldn't make the Firmware folder: {e}"))?,
+    };
+    // A half-copied file from an earlier try would stop Reborn reading it.
+    for o in storage.list_objects(Some(folder)).await.unwrap_or_default() {
+        if !o.is_folder() && o.filename.eq_ignore_ascii_case("system.img") {
+            let _ = storage.delete(o.handle).await;
+        }
+    }
+    let mut file = std::fs::File::open(img)?;
+    let chunks = futures::stream::poll_fn(move |_| {
+        let mut buf = vec![0u8; 1 << 20];
+        std::task::Poll::Ready(match file.read(&mut buf) {
+            Ok(0) => None,
+            Ok(n) => {
+                buf.truncate(n);
+                Some(Ok(bytes::Bytes::from(buf)))
+            }
+            Err(e) => Some(Err(e)),
+        })
+    });
+    storage
+        .upload_with_progress(Some(folder), mtp_rs::NewObjectInfo::file("system.img", size), Box::pin(chunks), |p| {
+            progress(p.bytes_transferred, size);
+            ControlFlow::Continue(())
+        })
+        .await
+        .map_err(|e| anyhow!("copying stopped partway: {e}"))?;
+    log::info!("innioasis: copied system.img to the player's Firmware folder");
+    // Reborn installs the firmware and deletes the file, usually in 10–20 s.
+    let until = Instant::now() + watch;
+    while Instant::now() < until {
+        futures_timer::Delay::new(Duration::from_millis(if watch < Duration::from_secs(30) { 300 } else { 3000 })).await;
+        match storage.list_objects(Some(folder)).await {
+            Ok(items) if !items.iter().any(|o| o.filename.eq_ignore_ascii_case("system.img")) => return Ok(RadioOutcome::Installed),
+            Ok(_) => {}
+            // The player busy or reconnecting: keep looking.
+            Err(_) => {}
+        }
+    }
+    Ok(RadioOutcome::Copied)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Copies to a virtual player's Internal Storage, makes the Firmware
+    /// folder, replaces a half-copied file, and sees a stand-in Reborn take it.
+    #[test]
+    fn copies_radio_firmware_over_mtp() {
+        use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
+        let dir = tempfile::tempdir().unwrap();
+        let (card, internal) = (dir.path().join("card"), dir.path().join("internal"));
+        std::fs::create_dir_all(&card).unwrap();
+        std::fs::create_dir_all(internal.join("Music")).unwrap();
+        let img = dir.path().join("system.img");
+        let data: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&img, &data).unwrap();
+        let config = VirtualDeviceConfig {
+            storages: vec![
+                VirtualStorageConfig { description: "SD card".into(), capacity: 1 << 30, backing_dir: card.clone(), read_only: false },
+                VirtualStorageConfig { description: "Internal Storage".into(), capacity: 1 << 30, backing_dir: internal.clone(), read_only: false },
+            ],
+            ..Default::default()
+        };
+        // Reborn: takes system.img once it's all there.
+        let target = internal.join("Firmware").join("system.img");
+        let (t2, want) = (target.clone(), data.len() as u64);
+        let reborn = std::thread::spawn(move || {
+            for _ in 0..400 {
+                if std::fs::metadata(&t2).map(|m| m.len() == want).unwrap_or(false) {
+                    let got = std::fs::read(&t2).unwrap();
+                    std::fs::remove_file(&t2).unwrap();
+                    return Some(got);
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            None
+        });
+        let mut seen = 0;
+        let outcome = tauri::async_runtime::block_on(async {
+            let dev = mtp_rs::mtp::MtpDevice::builder().open_virtual(config).await.unwrap();
+            push_radio_to(&dev, &img, Duration::from_secs(8), |done, _| seen = done).await.unwrap()
+        });
+        assert_eq!(outcome, RadioOutcome::Installed);
+        assert_eq!(reborn.join().unwrap().as_deref(), Some(&data[..]), "the whole file arrived intact");
+        assert_eq!(seen, data.len() as u64);
+        assert!(!card.join("Firmware").exists(), "not on the SD card");
+    }
 
     const XML: &str = r#"<?xml version="1.0"?><slidia>
       <!-- <package name="Hidden" repo="x/hidden" device="Y2" type="img" /> -->

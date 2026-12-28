@@ -1410,6 +1410,36 @@ async fn innioasis_reborn_radio(app: AppHandle) -> Res<RadioFirmware> {
     Ok(RadioFirmware { path: path.to_string_lossy().into(), targets })
 }
 
+/// Copies system.img into Reborn's Firmware folder over MTP (downloading it
+/// first if needed) and waits for Reborn to install it. "innioasis-radio"
+/// events report { stage, done, total }.
+#[tauri::command]
+async fn innioasis_push_radio(app: AppHandle) -> Res<innioasis::RadioOutcome> {
+    let a = app.clone();
+    let img = tauri::async_runtime::spawn_blocking(move || {
+        innioasis::reborn_radio_firmware(|done, total| {
+            let _ = a.emit("innioasis-progress", serde_json::json!({ "url": innioasis::REBORN_RADIO_URL, "done": done, "total": total }));
+            let _ = a.emit("innioasis-radio", serde_json::json!({ "stage": "download", "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(err)?
+    .map_err(|e| format!("Couldn't get system.img: {e:#}"))?;
+    let _ = app.emit("innioasis-radio", serde_json::json!({ "stage": "copy", "done": 0, "total": 0 }));
+    let a = app.clone();
+    let mut last = 0u64;
+    let outcome = innioasis::push_radio_firmware(&img, move |done, total| {
+        // About every 4 MB.
+        if done - last >= 4 << 20 || done == total {
+            last = done;
+            let _ = a.emit("innioasis-radio", serde_json::json!({ "stage": if done == total { "installing" } else { "copy" }, "done": done, "total": total }));
+        }
+    })
+    .await
+    .map_err(|e| format!("{e:#}"))?;
+    Ok(outcome)
+}
+
 /// Copies system.img into a Firmware folder on the player or its card.
 #[tauri::command]
 async fn innioasis_copy_radio(path: String, target: String) -> Res<()> {
@@ -3489,6 +3519,7 @@ pub fn run() {
             ipod_install_rockbox,
             innioasis_flash_cancel,
             innioasis_reborn_radio,
+            innioasis_push_radio,
             innioasis_copy_radio,
             podcast_subscribe,
             podcast_unsubscribe,
